@@ -91,9 +91,9 @@ export function ConfirmDialog({
         dialogRef.current?.close("cancel");
       }}
       {...({ closedby: "any" } as Record<string, string>)}
-      className="m-auto w-[min(92vw,26rem)] rounded-2xl border border-[var(--border-strong)] bg-[var(--surface-elevated)] p-6 text-[var(--text-primary)] shadow-2xl backdrop:bg-black/60 backdrop:backdrop-blur-xs"
+      className="soft-card m-auto w-[min(92vw,26rem)] rounded-3xl p-6 text-[var(--text-primary)] backdrop:bg-black/45 backdrop:backdrop-blur-xs"
     >
-      <h1 id={titleId} className="text-lg font-semibold tracking-tight">
+      <h1 id={titleId} className="font-display text-xl font-bold tracking-tight">
         {title}
       </h1>
       <p id={descId} className="mt-2 text-sm leading-6 text-[var(--text-muted)]">
@@ -104,14 +104,14 @@ export function ConfirmDialog({
           type="submit"
           value="cancel"
           autoFocus
-          className="rounded-lg border border-[var(--border-strong)] bg-[var(--surface-subtle)] px-4 py-2 text-sm font-medium text-[var(--text-primary)] transition hover:bg-[var(--surface-hover)]"
+          className="btn-ghost min-h-10 rounded-lg px-4 py-2 text-sm font-semibold"
         >
           Cancel
         </button>
         <button
           type="submit"
           value="confirm"
-          className="rounded-lg bg-[var(--danger)] px-4 py-2 text-sm font-semibold text-white transition hover:opacity-90"
+          className="min-h-10 rounded-lg bg-[var(--danger)] px-5 py-2 text-sm font-semibold text-white transition hover:opacity-90"
         >
           {confirmLabel}
         </button>

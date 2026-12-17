@@ -1,5 +1,5 @@
-import { MusicifyStudio } from "@/components/MusicifyStudio";
+import { HomePage } from "@/components/HomePage";
 
 export default function Home() {
-  return <MusicifyStudio />;
+  return <HomePage />;
 }
