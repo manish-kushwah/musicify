@@ -1,0 +1,1156 @@
+"use client";
+
+import { useRouter } from "next/navigation";
+import {
+  useCallback,
+  useEffect,
+  useMemo,
+  useRef,
+  useState,
+  useSyncExternalStore,
+  type CSSProperties,
+} from "react";
+import {
+  extractSingableLines,
+  MusicifyAudioEngine,
+  renderSongToWavBlob,
+  speakLyricLine,
+  stopLyricSpeech,
+} from "@/lib/audio-engine";
+import { generateRandomTrackId } from "@/lib/auth";
+import {
+  analyzeLyrics,
+  type GenerateSongResponse,
+  type GenerationMode,
+} from "@/lib/lyrics-engine";
+import {
+  createDefaultMixer,
+  generateChordsForContext,
+  generateMelodySteps,
+  GENRES,
+  getChordPoolForKey,
+  getDefaultBpm,
+  getDefaultDrums,
+  MOODS,
+  MUSICAL_KEYS,
+  STARTER_SONGS,
+  type DrumLane,
+  type Genre,
+  type Mood,
+  type MusicalKey,
+  type SongProject,
+  type TrackChannel,
+} from "@/lib/music-theory";
+import { ConfirmDialog } from "./ConfirmDialog";
+import { SiteHeader } from "./SiteHeader";
+import { VisualizerCanvas } from "./VisualizerCanvas";
+
+const STORAGE_KEY = "musicify.studio.songs.v1";
+
+let cachedRawSongs: string | null = null;
+let cachedSongsSnapshot: SongProject[] = STARTER_SONGS;
+const songStoreListeners = new Set<() => void>();
+
+function getServerSongsSnapshot(): SongProject[] {
+  return STARTER_SONGS;
+}
+
+function getClientSongsSnapshot(): SongProject[] {
+  if (typeof window === "undefined") return STARTER_SONGS;
+  try {
+    const raw = window.localStorage.getItem(STORAGE_KEY);
+    if (raw === cachedRawSongs) return cachedSongsSnapshot;
+    cachedRawSongs = raw;
+    if (raw) {
+      const parsed = JSON.parse(raw) as SongProject[];
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        cachedSongsSnapshot = parsed;
+        return cachedSongsSnapshot;
+      }
+    }
+  } catch {
+    // Ignore storage access or parse errors
+  }
+  cachedSongsSnapshot = STARTER_SONGS;
+  return cachedSongsSnapshot;
+}
+
+function subscribeSongsStore(listener: () => void): () => void {
+  songStoreListeners.add(listener);
+  const onStorage = (e: StorageEvent) => {
+    if (e.key === STORAGE_KEY) listener();
+  };
+  window.addEventListener("storage", onStorage);
+  return () => {
+    songStoreListeners.delete(listener);
+    window.removeEventListener("storage", onStorage);
+  };
+}
+
+function commitSongsStore(updater: (prev: SongProject[]) => SongProject[]): void {
+  const prev = getClientSongsSnapshot();
+  const next = updater(prev);
+  try {
+    const raw = JSON.stringify(next);
+    cachedRawSongs = raw;
+    cachedSongsSnapshot = next;
+    window.localStorage.setItem(STORAGE_KEY, raw);
+  } catch {
+    cachedSongsSnapshot = next;
+  }
+  for (const listener of songStoreListeners) {
+    listener();
+  }
+}
+
+const SECTION_TAGS: Array<{ tag: string; color: string }> = [
+  { tag: "[Intro]", color: "#4DADF7" },
+  { tag: "[Verse]", color: "#7752BE" },
+  { tag: "[Pre-Chorus]", color: "#FAB005" },
+  { tag: "[Chorus]", color: "#F03E3D" },
+  { tag: "[Bridge]", color: "#20C997" },
+  { tag: "[Outro]", color: "#FF9900" },
+];
+
+const DRUM_LANES: Array<{ id: DrumLane; label: string; color: string }> = [
+  { id: "kick", label: "Kick", color: "#F03E3D" },
+  { id: "snare", label: "Snare", color: "#FAB005" },
+  { id: "hat", label: "Hi-Hat", color: "#4DADF7" },
+  { id: "clap", label: "Clap", color: "#7752BE" },
+];
+
+const MIX_CHANNELS: Array<{ id: TrackChannel; label: string; color: string }> = [
+  { id: "drums", label: "Drums", color: "#F03E3D" },
+  { id: "bass", label: "Bass", color: "#7752BE" },
+  { id: "chords", label: "Chords", color: "#4DADF7" },
+  { id: "lead", label: "Lead", color: "#20C997" },
+];
+
+const CHORD_CARD_COLORS = ["#4DADF7", "#7752BE", "#F03E3D", "#20C997"];
+
+const AI_MODES: Array<{ id: GenerationMode; label: string }> = [
+  { id: "full", label: "Generate Full Song" },
+  { id: "verse", label: "+ Add Verse" },
+  { id: "chorus", label: "Rewrite Chorus" },
+  { id: "polish", label: "Polish Lines" },
+];
+
+function createBlankSong(customId?: string): SongProject {
+  const genre: Genre = "Indie Pop";
+  const mood: Mood = "Euphoric";
+  const key: MusicalKey = "G Major";
+  return {
+    id: customId ?? generateRandomTrackId(),
+    title: "Untitled Track",
+    prompt: "",
+    genre,
+    mood,
+    key,
+    bpm: getDefaultBpm(genre),
+    lyrics: "[Verse 1]\nWrite your opening lines here...\n\n[Chorus]\n",
+    chords: generateChordsForContext(key, mood),
+    melodySteps: generateMelodySteps(key, mood, genre, Date.now() % 17),
+    drumPattern: getDefaultDrums(genre),
+    mixer: createDefaultMixer(),
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function downloadBlob(blob: Blob, filename: string): void {
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.appendChild(link);
+  link.click();
+  link.remove();
+  URL.revokeObjectURL(url);
+}
+
+function rangeProgressStyle(
+  value: number,
+  min: number,
+  max: number,
+  accentColor?: string,
+): CSSProperties {
+  const pct = Math.max(0, Math.min(100, ((value - min) / (max - min)) * 100));
+  return {
+    "--progress": `${pct}%`,
+    ...(accentColor ? { accentColor } : {}),
+  } as CSSProperties;
+}
+
+export function MusicifyStudio({ trackId }: { trackId?: string }) {
+  const router = useRouter();
+  const songs = useSyncExternalStore(
+    subscribeSongsStore,
+    getClientSongsSnapshot,
+    getServerSongsSnapshot,
+  );
+
+  // Ensure a new /create-music/track-x route initializes its own track in storage
+  useEffect(() => {
+    if (!trackId) return;
+    const exists = getClientSongsSnapshot().some((s) => s.id === trackId);
+    if (!exists) {
+      const created = createBlankSong(trackId);
+      commitSongsStore((prev) =>
+        prev.some((s) => s.id === trackId) ? prev : [created, ...prev],
+      );
+    }
+  }, [trackId]);
+
+  const [isPlaying, setIsPlaying] = useState(false);
+  const [hearLyrics, setHearLyrics] = useState(true);
+  const [activeLyricLine, setActiveLyricLine] = useState<string | null>(null);
+  const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
+  const [currentStep, setCurrentStep] = useState<number>(0);
+  const [currentBar, setCurrentBar] = useState<number>(0);
+  const [masterVolume, setMasterVolume] = useState<number>(82);
+
+  const [isGenerating, setIsGenerating] = useState(false);
+  const [isExportingWav, setIsExportingWav] = useState(false);
+  const [openaiConfigured, setOpenaiConfigured] = useState<boolean | null>(null);
+  const [statusMessage, setStatusMessage] = useState<{
+    kind: "info" | "success" | "error";
+    text: string;
+  } | null>(null);
+  const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+
+  const engineRef = useRef<MusicifyAudioEngine | null>(null);
+  const lyricsTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const hearLyricsRef = useRef(hearLyrics);
+  const masterVolumeRef = useRef(masterVolume);
+  const lyricLineIndexRef = useRef(0);
+
+  const activeSong = useMemo(
+    () =>
+      (trackId ? songs.find((s) => s.id === trackId) : undefined) ?? songs[0],
+    [songs, trackId],
+  );
+  const activeSongRef = useRef(activeSong);
+
+  useEffect(() => {
+    hearLyricsRef.current = hearLyrics;
+    if (!hearLyrics) {
+      stopLyricSpeech();
+    }
+  }, [hearLyrics]);
+
+  useEffect(() => {
+    masterVolumeRef.current = masterVolume;
+  }, [masterVolume]);
+
+  useEffect(() => {
+    activeSongRef.current = activeSong;
+  }, [activeSong]);
+
+  const lyricStats = useMemo(
+    () => analyzeLyrics(activeSong.lyrics),
+    [activeSong.lyrics],
+  );
+
+  const chordPool = useMemo(
+    () => getChordPoolForKey(activeSong.key),
+    [activeSong.key],
+  );
+
+  useEffect(() => {
+    fetch("/api/generate")
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data: { openaiConfigured?: boolean } | null) => {
+        if (data && typeof data.openaiConfigured === "boolean") {
+          setOpenaiConfigured(data.openaiConfigured);
+        }
+      })
+      .catch(() => {
+        setOpenaiConfigured(false);
+      });
+  }, []);
+
+  useEffect(() => {
+    const engine = new MusicifyAudioEngine();
+    engineRef.current = engine;
+    return () => {
+      engine.dispose();
+      engineRef.current = null;
+    };
+  }, []);
+
+  useEffect(() => {
+    engineRef.current?.updateSong(activeSong);
+  }, [activeSong]);
+
+  useEffect(() => {
+    engineRef.current?.setMasterVolume(masterVolume / 100);
+  }, [masterVolume]);
+
+  const updateActiveSong = useCallback(
+    (updater: (song: SongProject) => SongProject) => {
+      commitSongsStore((prev) =>
+        prev.map((s) =>
+          s.id === activeSong.id
+            ? { ...updater(s), updatedAt: new Date().toISOString() }
+            : s,
+        ),
+      );
+    },
+    [activeSong.id],
+  );
+
+  const handleTogglePlay = async () => {
+    const engine = engineRef.current;
+    if (!engine) return;
+    if (isPlaying) {
+      engine.stop(false);
+      stopLyricSpeech();
+      setActiveLyricLine(null);
+      setIsPlaying(false);
+      return;
+    }
+
+    lyricLineIndexRef.current = 0;
+    await engine.start(activeSong, (step, bar) => {
+      setCurrentStep(step);
+      setCurrentBar(bar);
+
+      if (step === 0 && hearLyricsRef.current) {
+        const songNow = activeSongRef.current;
+        const lines = extractSingableLines(songNow.lyrics);
+        if (lines.length > 0) {
+          const line = lines[lyricLineIndexRef.current % lines.length];
+          lyricLineIndexRef.current += 1;
+          setActiveLyricLine(line);
+          speakLyricLine(
+            line,
+            songNow.mood,
+            songNow.bpm,
+            masterVolumeRef.current / 100,
+          );
+        }
+      }
+    });
+    setAnalyser(engine.getAnalyser());
+    setIsPlaying(true);
+  };
+
+  const handleStop = () => {
+    engineRef.current?.stop(true);
+    stopLyricSpeech();
+    setActiveLyricLine(null);
+    setIsPlaying(false);
+    setCurrentStep(0);
+    setCurrentBar(0);
+  };
+
+  const handleGenerateAI = async (mode: GenerationMode) => {
+    setIsGenerating(true);
+    setStatusMessage(null);
+    try {
+      const response = await fetch("/api/generate", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          prompt: activeSong.prompt,
+          genre: activeSong.genre,
+          mood: activeSong.mood,
+          key: activeSong.key,
+          bpm: activeSong.bpm,
+          mode,
+          currentLyrics: activeSong.lyrics,
+        }),
+      });
+
+      if (!response.ok) {
+        throw new Error("Generation request failed");
+      }
+
+      const data = (await response.json()) as GenerateSongResponse;
+      updateActiveSong((song) => ({
+        ...song,
+        title: mode === "full" ? data.title : song.title,
+        lyrics: data.lyrics,
+        chords: mode === "full" ? data.chords : song.chords,
+        bpm: mode === "full" ? data.bpm : song.bpm,
+        melodySteps: mode === "full" ? data.melodySteps : song.melodySteps,
+        drumPattern: mode === "full" ? data.drumPattern : song.drumPattern,
+      }));
+
+      setStatusMessage({
+        kind: "success",
+        text:
+          data.source === "openai"
+            ? "Generated with Groq AI and synced to the beat studio."
+            : "Generated with Built-in Studio AI. Add GROQ_API_KEY in .env.local to use Groq AI.",
+      });
+    } catch {
+      setStatusMessage({
+        kind: "error",
+        text: "Could not generate lyrics right now. Please try again.",
+      });
+    } finally {
+      setIsGenerating(false);
+    }
+  };
+
+  const handleComposeBeat = () => {
+    const seed = Math.floor(Math.random() * 100);
+    updateActiveSong((song) => ({
+      ...song,
+      chords: generateChordsForContext(song.key, song.mood),
+      melodySteps: generateMelodySteps(song.key, song.mood, song.genre, seed),
+      drumPattern: getDefaultDrums(song.genre),
+    }));
+    setStatusMessage({
+      kind: "info",
+      text: `Composed a fresh ${activeSong.genre} beat & melody in ${activeSong.key}.`,
+    });
+  };
+
+  const handleInsertSection = (tag: string) => {
+    const textarea = lyricsTextareaRef.current;
+    const snippet = `\n\n${tag}\n`;
+    if (!textarea) {
+      updateActiveSong((s) => ({ ...s, lyrics: `${s.lyrics.trimEnd()}${snippet}` }));
+      return;
+    }
+
+    const start = textarea.selectionStart ?? activeSong.lyrics.length;
+    const end = textarea.selectionEnd ?? activeSong.lyrics.length;
+    const nextLyrics =
+      activeSong.lyrics.slice(0, start) + snippet + activeSong.lyrics.slice(end);
+    updateActiveSong((s) => ({ ...s, lyrics: nextLyrics }));
+
+    requestAnimationFrame(() => {
+      textarea.focus();
+      const cursor = start + snippet.length;
+      textarea.setSelectionRange(cursor, cursor);
+    });
+  };
+
+  const handleToggleDrumStep = (lane: DrumLane, step: number) => {
+    updateActiveSong((song) => ({
+      ...song,
+      drumPattern: {
+        ...song.drumPattern,
+        [lane]: song.drumPattern[lane].map((val, idx) =>
+          idx === step ? !val : val,
+        ),
+      },
+    }));
+  };
+
+  const handleCycleChord = (barIndex: number) => {
+    updateActiveSong((song) => {
+      const current = song.chords[barIndex];
+      const currentIdx = chordPool.indexOf(current);
+      const nextChord = chordPool[(currentIdx + 1) % chordPool.length];
+      return {
+        ...song,
+        chords: song.chords.map((c, idx) => (idx === barIndex ? nextChord : c)),
+      };
+    });
+  };
+
+  const handleChannelChange = (
+    channel: TrackChannel,
+    patch: Partial<SongProject["mixer"][TrackChannel]>,
+  ) => {
+    updateActiveSong((song) => ({
+      ...song,
+      mixer: {
+        ...song.mixer,
+        [channel]: { ...song.mixer[channel], ...patch },
+      },
+    }));
+  };
+
+  const handleNewSong = () => {
+    handleStop();
+    const newId = generateRandomTrackId();
+    const blank = createBlankSong(newId);
+    commitSongsStore((prev) => [blank, ...prev]);
+    router.push(`/create-music/${newId}`);
+  };
+
+  const handleConfirmDelete = () => {
+    setDeleteDialogOpen(false);
+    handleStop();
+    let nextId = "";
+    commitSongsStore((prev) => {
+      const remaining = prev.filter((s) => s.id !== activeSong.id);
+      if (remaining.length === 0) {
+        const fresh = createBlankSong(generateRandomTrackId());
+        nextId = fresh.id;
+        return [fresh];
+      }
+      nextId = remaining[0].id;
+      return remaining;
+    });
+    if (nextId) {
+      router.push(`/create-music/${nextId}`);
+    }
+  };
+
+  const handleExportLyrics = () => {
+    const content = [
+      `# ${activeSong.title}`,
+      `Genre: ${activeSong.genre} | Mood: ${activeSong.mood} | Key: ${activeSong.key} | BPM: ${activeSong.bpm}`,
+      `Chords: ${activeSong.chords.join(" - ")}`,
+      "",
+      activeSong.lyrics,
+    ].join("\n");
+    const slug =
+      activeSong.title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "musicify";
+    downloadBlob(
+      new Blob([content], { type: "text/plain;charset=utf-8" }),
+      `${slug}-lyrics.txt`,
+    );
+  };
+
+  const handleExportWav = async () => {
+    setIsExportingWav(true);
+    try {
+      const wavBlob = await renderSongToWavBlob(activeSong, 4);
+      const slug =
+        activeSong.title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "musicify";
+      downloadBlob(wavBlob, `${slug}.wav`);
+      setStatusMessage({
+        kind: "success",
+        text: `Exported 4-bar mix as ${slug}.wav.`,
+      });
+    } catch {
+      setStatusMessage({
+        kind: "error",
+        text: "WAV export failed in this browser context.",
+      });
+    } finally {
+      setIsExportingWav(false);
+    }
+  };
+
+  return (
+    <div className="min-h-screen bg-[var(--surface-page)] text-[var(--text-primary)]">
+      <SiteHeader />
+
+      {/* Smooth Peach Track Toolbar */}
+      <div className="bg-[var(--surface-peach)] py-4">
+        <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-5 sm:px-8">
+          <div className="flex flex-wrap items-center gap-2.5">
+            <label className="sr-only" htmlFor="song-library-select">
+              Select saved song
+            </label>
+            <select
+              id="song-library-select"
+              value={activeSong.id}
+              onChange={(e) => {
+                handleStop();
+                router.push(`/create-music/${e.target.value}`);
+              }}
+              className="soft-input max-w-full rounded-xl bg-[var(--surface-panel)] px-3.5 py-2 text-sm font-semibold text-[var(--text-primary)] shadow-xs sm:max-w-xs"
+            >
+              {songs.map((s) => (
+                <option key={s.id} value={s.id}>
+                  {s.title} ({s.genre})
+                </option>
+              ))}
+            </select>
+
+            <button
+              type="button"
+              onClick={handleNewSong}
+              className="rounded-xl bg-[var(--surface-panel)] px-3.5 py-2 text-sm font-semibold shadow-xs transition hover:bg-[var(--surface-hover)]"
+            >
+              + New Track
+            </button>
+
+            <button
+              type="button"
+              onClick={() => setDeleteDialogOpen(true)}
+              className="rounded-xl bg-[var(--surface-panel)] px-3.5 py-2 text-sm font-semibold text-[var(--danger-text)] shadow-xs transition hover:bg-[var(--surface-hover)]"
+            >
+              Delete
+            </button>
+          </div>
+
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="inline-flex items-center gap-2 rounded-full bg-[var(--surface-panel)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text-muted)] shadow-xs">
+              <span
+                aria-hidden="true"
+                className="h-2 w-2 rounded-full"
+                style={{
+                  background: openaiConfigured ? "#20C997" : "#FAB005",
+                }}
+              />
+              {openaiConfigured ? "Groq AI Ready" : "Built-in Studio AI"}
+            </span>
+
+            <button
+              type="button"
+              onClick={handleExportLyrics}
+              className="rounded-xl bg-[var(--surface-panel)] px-3.5 py-2 text-sm font-semibold shadow-xs transition hover:bg-[var(--surface-hover)]"
+            >
+              Export Lyrics
+            </button>
+
+            <button
+              type="button"
+              onClick={handleExportWav}
+              disabled={isExportingWav}
+              className="btn-amber rounded-xl px-4 py-2 text-sm font-bold disabled:opacity-60"
+            >
+              {isExportingWav ? "Rendering WAV..." : "Export .WAV"}
+            </button>
+          </div>
+        </div>
+      </div>
+
+      <main className="mx-auto flex max-w-7xl flex-col gap-6 px-5 py-6 sm:px-8">
+        {/* AI Song Generator */}
+        <section
+          aria-label="AI Song Generator"
+          className="soft-card rounded-3xl p-5 sm:p-6"
+        >
+          <div className="grid gap-3.5 lg:grid-cols-[1.5fr_repeat(3,minmax(0,0.45fr))]">
+            <div>
+              <label
+                htmlFor="song-prompt"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+              >
+                Song Concept / AI Prompt
+              </label>
+              <input
+                id="song-prompt"
+                type="text"
+                value={activeSong.prompt}
+                onChange={(e) =>
+                  updateActiveSong((s) => ({ ...s, prompt: e.target.value }))
+                }
+                placeholder="e.g. Driving past neon billboards after midnight rain..."
+                className="soft-input w-full rounded-xl px-4 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+              />
+            </div>
+
+            <div>
+              <label
+                htmlFor="song-genre"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+              >
+                Genre
+              </label>
+              <select
+                id="song-genre"
+                value={activeSong.genre}
+                onChange={(e) => {
+                  const genre = e.target.value as Genre;
+                  updateActiveSong((s) => ({
+                    ...s,
+                    genre,
+                    bpm: getDefaultBpm(genre),
+                    drumPattern: getDefaultDrums(genre),
+                    melodySteps: generateMelodySteps(s.key, s.mood, genre, 2),
+                  }));
+                }}
+                className="soft-input w-full rounded-xl px-3.5 py-2.5 text-sm font-medium"
+              >
+                {GENRES.map((g) => (
+                  <option key={g} value={g}>
+                    {g}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="song-mood"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+              >
+                Mood
+              </label>
+              <select
+                id="song-mood"
+                value={activeSong.mood}
+                onChange={(e) => {
+                  const mood = e.target.value as Mood;
+                  updateActiveSong((s) => ({
+                    ...s,
+                    mood,
+                    chords: generateChordsForContext(s.key, mood),
+                    melodySteps: generateMelodySteps(s.key, mood, s.genre, 4),
+                  }));
+                }}
+                className="soft-input w-full rounded-xl px-3.5 py-2.5 text-sm font-medium"
+              >
+                {MOODS.map((m) => (
+                  <option key={m} value={m}>
+                    {m}
+                  </option>
+                ))}
+              </select>
+            </div>
+
+            <div>
+              <label
+                htmlFor="song-key"
+                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+              >
+                Key
+              </label>
+              <select
+                id="song-key"
+                value={activeSong.key}
+                onChange={(e) => {
+                  const key = e.target.value as MusicalKey;
+                  updateActiveSong((s) => ({
+                    ...s,
+                    key,
+                    chords: generateChordsForContext(key, s.mood),
+                    melodySteps: generateMelodySteps(key, s.mood, s.genre, 5),
+                  }));
+                }}
+                className="soft-input w-full rounded-xl px-3.5 py-2.5 text-sm font-medium"
+              >
+                {MUSICAL_KEYS.map((k) => (
+                  <option key={k} value={k}>
+                    {k}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
+          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+            <div className="flex flex-wrap items-center gap-2">
+              {AI_MODES.map((mode, idx) => (
+                <button
+                  key={mode.id}
+                  type="button"
+                  disabled={isGenerating}
+                  onClick={() => handleGenerateAI(mode.id)}
+                  className={
+                    idx === 0
+                      ? "btn-amber rounded-xl px-5 py-2.5 text-sm font-bold disabled:opacity-60"
+                      : "rounded-xl bg-[var(--surface-inset)] px-4 py-2.5 text-sm font-semibold transition hover:bg-[var(--surface-hover)] disabled:opacity-60"
+                  }
+                >
+                  {isGenerating && idx === 0 ? "Composing..." : mode.label}
+                </button>
+              ))}
+            </div>
+
+            {statusMessage && (
+              <p
+                role="status"
+                className="inline-flex items-center gap-2 rounded-full bg-[var(--surface-peach)] px-4 py-1.5 text-xs font-semibold text-[var(--text-primary)]"
+              >
+                <span aria-hidden="true">
+                  {statusMessage.kind === "error"
+                    ? "⚠"
+                    : statusMessage.kind === "success"
+                      ? "✓"
+                      : "ℹ"}
+                </span>
+                <span>{statusMessage.text}</span>
+              </p>
+            )}
+          </div>
+        </section>
+
+        {/* Two-Pane Workspace */}
+        <div className="grid gap-6 lg:grid-cols-2">
+          {/* Left Pane: Lyrics Editor */}
+          <section className="soft-card flex flex-col rounded-3xl p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
+              <div className="min-w-[12rem] flex-1">
+                <label htmlFor="song-title" className="sr-only">
+                  Song title
+                </label>
+                <input
+                  id="song-title"
+                  type="text"
+                  value={activeSong.title}
+                  onChange={(e) =>
+                    updateActiveSong((s) => ({ ...s, title: e.target.value }))
+                  }
+                  className="font-display w-full rounded-xl bg-transparent px-2 py-1 text-2xl font-bold tracking-tight transition hover:bg-[var(--surface-inset)] focus:bg-[var(--surface-inset)]"
+                />
+              </div>
+
+              <div className="flex flex-wrap gap-1.5 text-xs font-medium text-[var(--text-muted)]">
+                <span className="rounded-full bg-[var(--surface-inset)] px-2.5 py-1">
+                  {lyricStats.sections} sections
+                </span>
+                <span className="rounded-full bg-[var(--surface-inset)] px-2.5 py-1">
+                  {lyricStats.lines} lines
+                </span>
+                <span className="rounded-full bg-[var(--surface-inset)] px-2.5 py-1">
+                  {lyricStats.words} words
+                </span>
+              </div>
+            </div>
+
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <span className="mr-1 text-xs font-semibold text-[var(--text-muted)]">
+                Insert:
+              </span>
+              {SECTION_TAGS.map(({ tag, color }) => (
+                <button
+                  key={tag}
+                  type="button"
+                  onClick={() => handleInsertSection(tag)}
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-inset)] px-3 py-1 font-mono text-xs font-medium transition hover:bg-[var(--surface-hover)]"
+                >
+                  <span
+                    aria-hidden="true"
+                    className="h-2 w-2 rounded-full"
+                    style={{ background: color }}
+                  />
+                  <span>{tag}</span>
+                </button>
+              ))}
+            </div>
+
+            <label htmlFor="lyrics-editor" className="sr-only">
+              Song lyrics editor
+            </label>
+            <textarea
+              id="lyrics-editor"
+              ref={lyricsTextareaRef}
+              value={activeSong.lyrics}
+              onChange={(e) =>
+                updateActiveSong((s) => ({ ...s, lyrics: e.target.value }))
+              }
+              rows={18}
+              spellCheck
+              placeholder="Write your lyrics here or generate them with AI above..."
+              className="soft-input mt-4 min-h-[16rem] w-full flex-1 resize-y rounded-2xl p-4 font-mono text-sm leading-7 text-[var(--text-primary)] placeholder:text-[var(--text-muted)] sm:min-h-[22rem] lg:min-h-[24rem]"
+            />
+          </section>
+
+          {/* Right Pane: Beat & Music Studio */}
+          <section className="soft-card flex flex-col gap-5 rounded-3xl p-5 sm:p-6">
+            <div className="flex flex-wrap items-center justify-between gap-3">
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={handleTogglePlay}
+                  className="btn-amber inline-flex items-center gap-2 rounded-xl px-4 py-2 text-sm font-bold"
+                >
+                  <span aria-hidden="true">{isPlaying ? "❚❚" : "▶"}</span>
+                  <span>{isPlaying ? "Pause" : "Play Beat"}</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={handleStop}
+                  className="rounded-xl bg-[var(--surface-inset)] px-3.5 py-2 text-sm font-semibold transition hover:bg-[var(--surface-hover)]"
+                >
+                  <span aria-hidden="true">■ </span>Stop
+                </button>
+
+                <span className="rounded-full bg-[var(--surface-peach)] px-3 py-1.5 font-mono text-xs font-semibold text-[var(--text-muted)]">
+                  Bar {currentBar + 1}/4 · Step {currentStep + 1}/16
+                </span>
+              </div>
+
+              <button
+                type="button"
+                aria-pressed={hearLyrics}
+                onClick={() => {
+                  setHearLyrics((prev) => {
+                    if (prev) setActiveLyricLine(null);
+                    return !prev;
+                  });
+                }}
+                className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                  hearLyrics
+                    ? "bg-[#7752BE] text-white shadow-xs"
+                    : "bg-[var(--surface-inset)] text-[var(--text-muted)] hover:bg-[var(--surface-hover)]"
+                }`}
+              >
+                {hearLyrics ? "♪ Hear Lyrics: On" : "♪ Hear Lyrics: Off"}
+              </button>
+
+              <button
+                type="button"
+                onClick={handleComposeBeat}
+                className="rounded-xl bg-[var(--surface-inset)] px-3.5 py-2 text-xs font-semibold transition hover:bg-[var(--surface-hover)]"
+              >
+                ↻ AI Compose Beat
+              </button>
+            </div>
+
+            {isPlaying && activeLyricLine && (
+              <p
+                role="status"
+                className="rounded-2xl bg-[var(--surface-peach)] px-4 py-2 text-xs font-semibold text-[var(--text-primary)]"
+              >
+                <span className="mr-2 text-[#7752BE]">♪ Singing:</span>
+                <span className="font-sora-serif text-sm italic">
+                  &ldquo;{activeLyricLine}&rdquo;
+                </span>
+              </p>
+            )}
+
+            <VisualizerCanvas
+              analyser={analyser}
+              isPlaying={isPlaying}
+              bpm={activeSong.bpm}
+            />
+
+            {/* Tempo & Master Volume */}
+            <div className="grid gap-4 rounded-2xl bg-[var(--surface-inset)] p-4 sm:grid-cols-2">
+              <div>
+                <div className="mb-1.5 flex items-center justify-between text-xs font-semibold">
+                  <label htmlFor="bpm-slider">Tempo</label>
+                  <span className="font-mono text-[var(--text-muted)]">
+                    {activeSong.bpm} BPM
+                  </span>
+                </div>
+                <input
+                  id="bpm-slider"
+                  type="range"
+                  min={60}
+                  max={170}
+                  value={activeSong.bpm}
+                  style={rangeProgressStyle(
+                    activeSong.bpm,
+                    60,
+                    170,
+                    "#4DADF7",
+                  )}
+                  onChange={(e) =>
+                    updateActiveSong((s) => ({
+                      ...s,
+                      bpm: Number(e.target.value),
+                    }))
+                  }
+                  className="w-full cursor-pointer"
+                />
+              </div>
+
+              <div>
+                <div className="mb-1.5 flex items-center justify-between text-xs font-semibold">
+                  <label htmlFor="master-vol-slider">Master Volume</label>
+                  <span className="font-mono text-[var(--text-muted)]">
+                    {masterVolume}%
+                  </span>
+                </div>
+                <input
+                  id="master-vol-slider"
+                  type="range"
+                  min={0}
+                  max={100}
+                  value={masterVolume}
+                  style={rangeProgressStyle(
+                    masterVolume,
+                    0,
+                    100,
+                    "#FF9900",
+                  )}
+                  onChange={(e) => setMasterVolume(Number(e.target.value))}
+                  className="w-full cursor-pointer"
+                />
+              </div>
+            </div>
+
+            {/* 4-Bar Chord Progression */}
+            <div>
+              <div className="mb-2.5 flex items-center justify-between">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  Chord Progression (click a bar to cycle)
+                </h2>
+                <span className="font-sora-serif text-base italic text-[var(--text-muted)]">
+                  in {activeSong.key}
+                </span>
+              </div>
+              <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-4">
+                {activeSong.chords.map((chord, barIdx) => {
+                  const isBarActive = isPlaying && currentBar === barIdx;
+                  const barColor =
+                    CHORD_CARD_COLORS[barIdx % CHORD_CARD_COLORS.length];
+                  return (
+                    <button
+                      key={`${barIdx}-${chord}`}
+                      type="button"
+                      onClick={() => handleCycleChord(barIdx)}
+                      aria-label={`Bar ${barIdx + 1} chord ${chord}, click to change`}
+                      style={
+                        isBarActive
+                          ? { backgroundColor: barColor, color: "#FFFFFF" }
+                          : undefined
+                      }
+                      className={`rounded-2xl px-3 py-3 text-center transition ${
+                        isBarActive
+                          ? "shadow-md"
+                          : "bg-[var(--surface-inset)] hover:bg-[var(--surface-hover)]"
+                      }`}
+                    >
+                      <span
+                        className={`block text-[10px] font-semibold uppercase ${
+                          isBarActive ? "text-white/85" : "text-[var(--text-muted)]"
+                        }`}
+                      >
+                        Bar {barIdx + 1}
+                      </span>
+                      <span className="font-display mt-0.5 block text-lg font-bold">
+                        {chord}
+                      </span>
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            {/* 16-Step Drum Sequencer */}
+            <div>
+              <h2 className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                16-Step Drum Sequencer
+              </h2>
+              <div className="space-y-2 overflow-x-auto rounded-2xl bg-[var(--surface-inset)] p-3.5">
+                {DRUM_LANES.map((lane) => (
+                  <div
+                    key={lane.id}
+                    className="grid min-w-[26rem] grid-cols-[3.75rem_1fr] items-center gap-2 sm:min-w-0 sm:grid-cols-[4.5rem_1fr]"
+                  >
+                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)]">
+                      <span
+                        aria-hidden="true"
+                        className="h-2 w-2 rounded-full"
+                        style={{ background: lane.color }}
+                      />
+                      <span>{lane.label}</span>
+                    </span>
+                    <div className="grid grid-cols-16 gap-1">
+                      {activeSong.drumPattern[lane.id].map((active, stepIdx) => {
+                        const isPlayhead = isPlaying && currentStep === stepIdx;
+                        const isBeatStart = stepIdx % 4 === 0;
+                        return (
+                          <button
+                            key={stepIdx}
+                            type="button"
+                            aria-pressed={active}
+                            aria-label={`${lane.label} step ${stepIdx + 1}`}
+                            onClick={() => handleToggleDrumStep(lane.id, stepIdx)}
+                            style={
+                              active ? { backgroundColor: lane.color } : undefined
+                            }
+                            className={`h-7 rounded-lg transition ${
+                              active
+                                ? "shadow-xs"
+                                : isBeatStart
+                                  ? "bg-[var(--surface-subtle)] hover:bg-[var(--surface-hover)]"
+                                  : "bg-[var(--surface-panel)]/70 hover:bg-[var(--surface-hover)]"
+                            } ${
+                              isPlayhead
+                                ? "ring-2 ring-[var(--brand-amber)] ring-offset-1 ring-offset-[var(--surface-inset)]"
+                                : ""
+                            }`}
+                          />
+                        );
+                      })}
+                    </div>
+                  </div>
+                ))}
+              </div>
+            </div>
+
+            {/* 4-Channel Mixer */}
+            <div>
+              <h2 className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                Track Mixer
+              </h2>
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                {MIX_CHANNELS.map((ch) => {
+                  const mix = activeSong.mixer[ch.id];
+                  const pct = Math.round(mix.volume * 100);
+                  return (
+                    <div
+                      key={ch.id}
+                      className="rounded-2xl bg-[var(--surface-inset)] p-3.5"
+                    >
+                      <div className="flex items-center justify-between gap-2">
+                        <label
+                          htmlFor={`mix-${ch.id}`}
+                          className="inline-flex items-center gap-1.5 text-xs font-semibold"
+                        >
+                          <span
+                            aria-hidden="true"
+                            className="h-2 w-2 rounded-full"
+                            style={{ background: ch.color }}
+                          />
+                          <span>{ch.label}</span>
+                        </label>
+                        <div className="flex items-center gap-1">
+                          <button
+                            type="button"
+                            aria-pressed={mix.muted}
+                            aria-label={`Mute ${ch.label}`}
+                            onClick={() =>
+                              handleChannelChange(ch.id, { muted: !mix.muted })
+                            }
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold transition ${
+                              mix.muted
+                                ? "bg-[var(--danger)] text-white"
+                                : "bg-[var(--surface-panel)] text-[var(--text-muted)] hover:bg-[var(--surface-hover)]"
+                            }`}
+                          >
+                            M
+                          </button>
+                          <button
+                            type="button"
+                            aria-pressed={mix.solo}
+                            aria-label={`Solo ${ch.label}`}
+                            onClick={() =>
+                              handleChannelChange(ch.id, { solo: !mix.solo })
+                            }
+                            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold transition ${
+                              mix.solo
+                                ? "bg-[var(--brand-amber)] text-white"
+                                : "bg-[var(--surface-panel)] text-[var(--text-muted)] hover:bg-[var(--surface-hover)]"
+                            }`}
+                          >
+                            S
+                          </button>
+                        </div>
+                      </div>
+                      <div className="mt-2.5 flex items-center gap-2">
+                        <input
+                          id={`mix-${ch.id}`}
+                          type="range"
+                          min={0}
+                          max={100}
+                          value={pct}
+                          style={rangeProgressStyle(pct, 0, 100, ch.color)}
+                          onChange={(e) =>
+                            handleChannelChange(ch.id, {
+                              volume: Number(e.target.value) / 100,
+                            })
+                          }
+                          className="w-full cursor-pointer"
+                        />
+                        <span className="w-9 text-right font-mono text-[11px] text-[var(--text-muted)]">
+                          {pct}%
+                        </span>
+                      </div>
+                    </div>
+                  );
+                })}
+              </div>
+            </div>
+          </section>
+        </div>
+      </main>
+
+      <ConfirmDialog
+        open={deleteDialogOpen}
+        title="Delete this track?"
+        description={`"${activeSong.title}" will be permanently removed from your local Musicify library.`}
+        confirmLabel="Delete Track"
+        onConfirm={handleConfirmDelete}
+        onCancel={() => setDeleteDialogOpen(false)}
+      />
+    </div>
+  );
+}
