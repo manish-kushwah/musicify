@@ -3,9 +3,53 @@ import {
   midiToFreq,
   type DrumLane,
   type Genre,
+  type Mood,
   type SongProject,
   type TrackChannel,
 } from "./music-theory";
+
+export function extractSingableLines(lyrics: string): string[] {
+  return lyrics
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !/^\[.*\]$/.test(line));
+}
+
+export function speakLyricLine(
+  line: string,
+  mood: Mood,
+  bpm: number,
+  volume = 0.85,
+): void {
+  if (typeof window === "undefined" || !("speechSynthesis" in window)) return;
+  const clean = line.trim();
+  if (!clean) return;
+
+  window.speechSynthesis.cancel();
+  const utterance = new SpeechSynthesisUtterance(clean);
+
+  // Adapt vocal rate & pitch to BPM and Mood
+  const baseRate = Math.max(0.8, Math.min(1.35, bpm / 112));
+  const moodPitch: Record<Mood, number> = {
+    Euphoric: 1.12,
+    Energetic: 1.08,
+    Dreamy: 0.98,
+    Intimate: 0.94,
+    Melancholic: 0.88,
+    Midnight: 0.9,
+  };
+
+  utterance.rate = baseRate;
+  utterance.pitch = moodPitch[mood] ?? 1.0;
+  utterance.volume = Math.max(0, Math.min(1, volume));
+  window.speechSynthesis.speak(utterance);
+}
+
+export function stopLyricSpeech(): void {
+  if (typeof window !== "undefined" && "speechSynthesis" in window) {
+    window.speechSynthesis.cancel();
+  }
+}
 
 type StepCallback = (step: number, bar: number) => void;
 
@@ -120,17 +164,30 @@ function triggerBass(
   midiNote: number,
   duration: number,
   genre: Genre,
+  mood: Mood,
 ): void {
   const osc = targets.ctx.createOscillator();
   const filter = targets.ctx.createBiquadFilter();
   const gain = targets.ctx.createGain();
 
-  osc.type = genre === "Synthwave" || genre === "Trap Beat" ? "sawtooth" : "triangle";
+  osc.type =
+    genre === "Synthwave" || genre === "Trap Beat" || mood === "Energetic"
+      ? "sawtooth"
+      : "triangle";
   osc.frequency.setValueAtTime(midiToFreq(midiNote - 12), time);
 
+  const cutoff =
+    mood === "Midnight" || mood === "Dreamy"
+      ? 380
+      : mood === "Energetic" || mood === "Euphoric"
+        ? 980
+        : genre === "Lo-Fi Chill"
+          ? 420
+          : 720;
+
   filter.type = "lowpass";
-  filter.frequency.setValueAtTime(genre === "Lo-Fi Chill" ? 420 : 780, time);
-  filter.frequency.exponentialRampToValueAtTime(220, time + duration);
+  filter.frequency.setValueAtTime(cutoff, time);
+  filter.frequency.exponentialRampToValueAtTime(190, time + duration);
 
   gain.gain.setValueAtTime(0.001, time);
   gain.gain.linearRampToValueAtTime(0.45, time + 0.015);
@@ -149,15 +206,24 @@ function triggerChord(
   chordName: string,
   duration: number,
   genre: Genre,
+  mood: Mood,
 ): void {
   const notes = getChordNotes(chordName);
   const filter = targets.ctx.createBiquadFilter();
   filter.type = "lowpass";
-  filter.frequency.setValueAtTime(genre === "Lo-Fi Chill" ? 1300 : 2400, time);
+  const chordCutoff =
+    mood === "Dreamy" || mood === "Melancholic"
+      ? 1150
+      : mood === "Euphoric" || mood === "Energetic"
+        ? 2900
+        : genre === "Lo-Fi Chill"
+          ? 1300
+          : 2200;
+  filter.frequency.setValueAtTime(chordCutoff, time);
 
   const gain = targets.ctx.createGain();
   gain.gain.setValueAtTime(0.001, time);
-  gain.gain.linearRampToValueAtTime(0.18, time + 0.06);
+  gain.gain.linearRampToValueAtTime(0.18, time + (mood === "Dreamy" ? 0.14 : 0.05));
   gain.gain.exponentialRampToValueAtTime(0.001, time + duration);
 
   filter.connect(gain);
@@ -165,7 +231,8 @@ function triggerChord(
 
   for (const midi of notes) {
     const osc = targets.ctx.createOscillator();
-    osc.type = genre === "Acoustic Folk" ? "triangle" : "sawtooth";
+    osc.type =
+      genre === "Acoustic Folk" || mood === "Intimate" ? "triangle" : "sawtooth";
     osc.frequency.setValueAtTime(midiToFreq(midi), time);
     osc.detune.setValueAtTime((Math.random() - 0.5) * 8, time);
     osc.connect(filter);
@@ -180,16 +247,25 @@ function triggerLead(
   midiNote: number,
   duration: number,
   genre: Genre,
+  mood: Mood,
 ): void {
   const osc = targets.ctx.createOscillator();
   const filter = targets.ctx.createBiquadFilter();
   const gain = targets.ctx.createGain();
 
-  osc.type = genre === "Ambient" || genre === "Lo-Fi Chill" ? "sine" : "triangle";
+  osc.type =
+    genre === "Ambient" || genre === "Lo-Fi Chill" || mood === "Dreamy"
+      ? "sine"
+      : mood === "Energetic"
+        ? "sawtooth"
+        : "triangle";
   osc.frequency.setValueAtTime(midiToFreq(midiNote), time);
 
   filter.type = "lowpass";
-  filter.frequency.setValueAtTime(3200, time);
+  filter.frequency.setValueAtTime(
+    mood === "Midnight" || mood === "Melancholic" ? 1900 : 3400,
+    time,
+  );
 
   gain.gain.setValueAtTime(0.001, time);
   gain.gain.linearRampToValueAtTime(0.28, time + 0.012);
@@ -226,19 +302,31 @@ function scheduleStep(
   const activeChord = song.chords[bar % song.chords.length] ?? "Cm";
   const chordNotes = getChordNotes(activeChord);
 
-  if (step === 0) {
-    triggerChord(targets, time, activeChord, stepDuration * 15, song.genre);
+  if (step === 0 || (song.mood === "Energetic" && step === 8)) {
+    triggerChord(
+      targets,
+      time,
+      activeChord,
+      stepDuration * (song.mood === "Energetic" ? 7 : 15),
+      song.genre,
+      song.mood,
+    );
   }
 
-  const bassSteps = song.genre === "Synthwave" ? [0, 2, 4, 6, 8, 10, 12, 14] : [0, 6, 10];
+  const bassSteps =
+    song.genre === "Synthwave" || song.mood === "Energetic"
+      ? [0, 2, 4, 6, 8, 10, 12, 14]
+      : song.mood === "Intimate" || song.mood === "Dreamy"
+        ? [0, 8]
+        : [0, 6, 10];
   if (bassSteps.includes(step)) {
     const bassNote = chordNotes[0] ?? 48;
-    triggerBass(targets, time, bassNote, stepDuration * 1.8, song.genre);
+    triggerBass(targets, time, bassNote, stepDuration * 1.8, song.genre, song.mood);
   }
 
   const leadMidi = song.melodySteps[step];
   if (leadMidi !== null && leadMidi !== undefined) {
-    triggerLead(targets, time, leadMidi, stepDuration * 1.7, song.genre);
+    triggerLead(targets, time, leadMidi, stepDuration * 1.7, song.genre, song.mood);
   }
 }
 

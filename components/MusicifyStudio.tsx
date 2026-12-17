@@ -10,7 +10,13 @@ import {
   useSyncExternalStore,
   type CSSProperties,
 } from "react";
-import { MusicifyAudioEngine, renderSongToWavBlob } from "@/lib/audio-engine";
+import {
+  extractSingableLines,
+  MusicifyAudioEngine,
+  renderSongToWavBlob,
+  speakLyricLine,
+  stopLyricSpeech,
+} from "@/lib/audio-engine";
 import { generateRandomTrackId } from "@/lib/auth";
 import {
   analyzeLyrics,
@@ -195,6 +201,8 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
   }, [trackId]);
 
   const [isPlaying, setIsPlaying] = useState(false);
+  const [hearLyrics, setHearLyrics] = useState(true);
+  const [activeLyricLine, setActiveLyricLine] = useState<string | null>(null);
   const [analyser, setAnalyser] = useState<AnalyserNode | null>(null);
   const [currentStep, setCurrentStep] = useState<number>(0);
   const [currentBar, setCurrentBar] = useState<number>(0);
@@ -202,7 +210,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
 
   const [isGenerating, setIsGenerating] = useState(false);
   const [isExportingWav, setIsExportingWav] = useState(false);
-  const [geminiConfigured, setGeminiConfigured] = useState<boolean | null>(null);
+  const [openaiConfigured, setOpenaiConfigured] = useState<boolean | null>(null);
   const [statusMessage, setStatusMessage] = useState<{
     kind: "info" | "success" | "error";
     text: string;
@@ -211,12 +219,31 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
 
   const engineRef = useRef<MusicifyAudioEngine | null>(null);
   const lyricsTextareaRef = useRef<HTMLTextAreaElement>(null);
+  const hearLyricsRef = useRef(hearLyrics);
+  const masterVolumeRef = useRef(masterVolume);
+  const lyricLineIndexRef = useRef(0);
 
   const activeSong = useMemo(
     () =>
       (trackId ? songs.find((s) => s.id === trackId) : undefined) ?? songs[0],
     [songs, trackId],
   );
+  const activeSongRef = useRef(activeSong);
+
+  useEffect(() => {
+    hearLyricsRef.current = hearLyrics;
+    if (!hearLyrics) {
+      stopLyricSpeech();
+    }
+  }, [hearLyrics]);
+
+  useEffect(() => {
+    masterVolumeRef.current = masterVolume;
+  }, [masterVolume]);
+
+  useEffect(() => {
+    activeSongRef.current = activeSong;
+  }, [activeSong]);
 
   const lyricStats = useMemo(
     () => analyzeLyrics(activeSong.lyrics),
@@ -231,13 +258,13 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
   useEffect(() => {
     fetch("/api/generate")
       .then((res) => (res.ok ? res.json() : null))
-      .then((data: { geminiConfigured?: boolean } | null) => {
-        if (data && typeof data.geminiConfigured === "boolean") {
-          setGeminiConfigured(data.geminiConfigured);
+      .then((data: { openaiConfigured?: boolean } | null) => {
+        if (data && typeof data.openaiConfigured === "boolean") {
+          setOpenaiConfigured(data.openaiConfigured);
         }
       })
       .catch(() => {
-        setGeminiConfigured(false);
+        setOpenaiConfigured(false);
       });
   }, []);
 
@@ -276,13 +303,32 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
     if (!engine) return;
     if (isPlaying) {
       engine.stop(false);
+      stopLyricSpeech();
+      setActiveLyricLine(null);
       setIsPlaying(false);
       return;
     }
 
+    lyricLineIndexRef.current = 0;
     await engine.start(activeSong, (step, bar) => {
       setCurrentStep(step);
       setCurrentBar(bar);
+
+      if (step === 0 && hearLyricsRef.current) {
+        const songNow = activeSongRef.current;
+        const lines = extractSingableLines(songNow.lyrics);
+        if (lines.length > 0) {
+          const line = lines[lyricLineIndexRef.current % lines.length];
+          lyricLineIndexRef.current += 1;
+          setActiveLyricLine(line);
+          speakLyricLine(
+            line,
+            songNow.mood,
+            songNow.bpm,
+            masterVolumeRef.current / 100,
+          );
+        }
+      }
     });
     setAnalyser(engine.getAnalyser());
     setIsPlaying(true);
@@ -290,6 +336,8 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
 
   const handleStop = () => {
     engineRef.current?.stop(true);
+    stopLyricSpeech();
+    setActiveLyricLine(null);
     setIsPlaying(false);
     setCurrentStep(0);
     setCurrentBar(0);
@@ -331,9 +379,9 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
       setStatusMessage({
         kind: "success",
         text:
-          data.source === "gemini"
-            ? "Generated with Gemini AI and synced to the beat studio."
-            : "Generated with Built-in Studio AI. Add GEMINI_API_KEY in .env.local to use Gemini.",
+          data.source === "openai"
+            ? "Generated with Groq AI and synced to the beat studio."
+            : "Generated with Built-in Studio AI. Add GROQ_API_KEY in .env.local to use Groq AI.",
       });
     } catch {
       setStatusMessage({
@@ -499,7 +547,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                 handleStop();
                 router.push(`/create-music/${e.target.value}`);
               }}
-              className="soft-input rounded-xl bg-[var(--surface-panel)] px-3.5 py-2 text-sm font-semibold text-[var(--text-primary)] shadow-xs"
+              className="soft-input max-w-full rounded-xl bg-[var(--surface-panel)] px-3.5 py-2 text-sm font-semibold text-[var(--text-primary)] shadow-xs sm:max-w-xs"
             >
               {songs.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -531,10 +579,10 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                 aria-hidden="true"
                 className="h-2 w-2 rounded-full"
                 style={{
-                  background: geminiConfigured ? "#20C997" : "#FAB005",
+                  background: openaiConfigured ? "#20C997" : "#FAB005",
                 }}
               />
-              {geminiConfigured ? "Gemini AI Ready" : "Built-in Studio AI"}
+              {openaiConfigured ? "Groq AI Ready" : "Built-in Studio AI"}
             </span>
 
             <button
@@ -776,7 +824,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
               rows={18}
               spellCheck
               placeholder="Write your lyrics here or generate them with AI above..."
-              className="soft-input mt-4 min-h-[24rem] w-full flex-1 resize-y rounded-2xl p-4 font-mono text-sm leading-7 text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+              className="soft-input mt-4 min-h-[16rem] w-full flex-1 resize-y rounded-2xl p-4 font-mono text-sm leading-7 text-[var(--text-primary)] placeholder:text-[var(--text-muted)] sm:min-h-[22rem] lg:min-h-[24rem]"
             />
           </section>
 
@@ -808,12 +856,42 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
 
               <button
                 type="button"
+                aria-pressed={hearLyrics}
+                onClick={() => {
+                  setHearLyrics((prev) => {
+                    if (prev) setActiveLyricLine(null);
+                    return !prev;
+                  });
+                }}
+                className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
+                  hearLyrics
+                    ? "bg-[#7752BE] text-white shadow-xs"
+                    : "bg-[var(--surface-inset)] text-[var(--text-muted)] hover:bg-[var(--surface-hover)]"
+                }`}
+              >
+                {hearLyrics ? "♪ Hear Lyrics: On" : "♪ Hear Lyrics: Off"}
+              </button>
+
+              <button
+                type="button"
                 onClick={handleComposeBeat}
                 className="rounded-xl bg-[var(--surface-inset)] px-3.5 py-2 text-xs font-semibold transition hover:bg-[var(--surface-hover)]"
               >
                 ↻ AI Compose Beat
               </button>
             </div>
+
+            {isPlaying && activeLyricLine && (
+              <p
+                role="status"
+                className="rounded-2xl bg-[var(--surface-peach)] px-4 py-2 text-xs font-semibold text-[var(--text-primary)]"
+              >
+                <span className="mr-2 text-[#7752BE]">♪ Singing:</span>
+                <span className="font-sora-serif text-sm italic">
+                  &ldquo;{activeLyricLine}&rdquo;
+                </span>
+              </p>
+            )}
 
             <VisualizerCanvas
               analyser={analyser}
@@ -930,11 +1008,11 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
               <h2 className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
                 16-Step Drum Sequencer
               </h2>
-              <div className="space-y-2 rounded-2xl bg-[var(--surface-inset)] p-3.5">
+              <div className="space-y-2 overflow-x-auto rounded-2xl bg-[var(--surface-inset)] p-3.5">
                 {DRUM_LANES.map((lane) => (
                   <div
                     key={lane.id}
-                    className="grid grid-cols-[4.5rem_1fr] items-center gap-2"
+                    className="grid min-w-[26rem] grid-cols-[3.75rem_1fr] items-center gap-2 sm:min-w-0 sm:grid-cols-[4.5rem_1fr]"
                   >
                     <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)]">
                       <span

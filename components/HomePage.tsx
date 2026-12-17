@@ -59,7 +59,7 @@ const STORIES = [
     title: "From Rainy Voice Memo to Exported .WAV Loop",
     date: "Dec 04, 2026",
     bg: "#FFD43B",
-    accent: "#2F281E",
+    accent: "#EDF2FF",
   },
 ];
 
@@ -72,6 +72,19 @@ export function HomePage() {
     router.push(`/create-music/${generateRandomTrackId()}`);
   };
 
+  const handleStageMouseMove = (e: React.MouseEvent<HTMLDivElement>) => {
+    const rect = e.currentTarget.getBoundingClientRect();
+    const mx = ((e.clientX - rect.left) / rect.width) * 2 - 1;
+    const my = ((e.clientY - rect.top) / rect.height) * 2 - 1;
+    e.currentTarget.style.setProperty("--mx", mx.toFixed(3));
+    e.currentTarget.style.setProperty("--my", my.toFixed(3));
+  };
+
+  const handleStageMouseLeave = (e: React.MouseEvent<HTMLDivElement>) => {
+    e.currentTarget.style.setProperty("--mx", "0");
+    e.currentTarget.style.setProperty("--my", "0");
+  };
+
   return (
     <div className="min-h-screen bg-[var(--surface-page)] text-[var(--text-primary)]">
       <SiteHeader />
@@ -79,7 +92,7 @@ export function HomePage() {
       <main>
         {/* Hero Section */}
         <section className="mx-auto grid max-w-7xl items-center gap-10 px-5 pt-10 pb-16 sm:px-8 lg:grid-cols-2 lg:pt-14 lg:pb-20">
-          <div className="max-w-xl">
+          <div className="mx-auto max-w-xl text-center lg:mx-0 lg:text-left">
             <h1 className="font-display text-4xl font-bold leading-[1.12] tracking-tight sm:text-5xl">
               The AI Music &amp; Lyric{" "}
               <span className="font-sora-serif italic font-normal text-[var(--brand-amber)]">
@@ -92,7 +105,7 @@ export function HomePage() {
               your next song.
             </p>
 
-            <div className="mt-8 flex flex-wrap items-center gap-5">
+            <div className="mt-8 flex flex-wrap items-center justify-center gap-5 lg:justify-start">
               <button
                 type="button"
                 onClick={handleStartCreating}
@@ -119,8 +132,12 @@ export function HomePage() {
             </div>
           </div>
 
-          {/* Interactive Hover-Animated Music Creation Illustration */}
-          <div className="music-stage relative mx-auto w-full max-w-lg cursor-pointer select-none">
+          {/* Interactive Mouse-Reactive Music Creation Illustration */}
+          <div
+            onMouseMove={handleStageMouseMove}
+            onMouseLeave={handleStageMouseLeave}
+            className="music-stage relative mx-auto w-full max-w-lg cursor-pointer select-none"
+          >
             <svg
               viewBox="0 0 520 400"
               fill="none"
@@ -139,10 +156,25 @@ export function HomePage() {
               />
 
               {/* Rotating Vinyl Record */}
-              <g className="music-disc" style={{ transformOrigin: "395px 115px" }}>
+              <g
+                className="music-disc"
+                style={{ transformOrigin: "395px 115px" }}
+              >
                 <circle cx="395" cy="115" r="46" fill="#2F281E" />
-                <circle cx="395" cy="115" r="34" stroke="#7752BE" strokeWidth="2" />
-                <circle cx="395" cy="115" r="22" stroke="#4DADF7" strokeWidth="2" />
+                <circle
+                  cx="395"
+                  cy="115"
+                  r="34"
+                  stroke="#7752BE"
+                  strokeWidth="2"
+                />
+                <circle
+                  cx="395"
+                  cy="115"
+                  r="22"
+                  stroke="#4DADF7"
+                  strokeWidth="2"
+                />
                 <circle cx="395" cy="115" r="14" fill="#FF9900" />
                 <circle cx="395" cy="115" r="4.5" fill="#FFF4E6" />
               </g>
@@ -177,7 +209,14 @@ export function HomePage() {
               </g>
 
               <g className="music-note-float music-note-float-c">
-                <rect x="418" y="218" width="38" height="38" rx="12" fill="#20C997" />
+                <rect
+                  x="418"
+                  y="218"
+                  width="38"
+                  height="38"
+                  rx="12"
+                  fill="#20C997"
+                />
                 <text
                   x="437"
                   y="244"
@@ -240,23 +279,114 @@ export function HomePage() {
                 />
 
                 {/* Colorful Piano Keys */}
-                <rect x="138" y="268" width="26" height="36" rx="6" fill="#7752BE" />
-                <rect x="170" y="268" width="26" height="36" rx="6" fill="#FF9900" />
-                <rect x="202" y="268" width="26" height="36" rx="6" fill="#F03E3D" />
-                <rect x="234" y="268" width="26" height="36" rx="6" fill="#4DADF7" />
-                <rect x="266" y="268" width="26" height="36" rx="6" fill="#20C997" />
-                <rect x="298" y="268" width="26" height="36" rx="6" fill="#FAB005" />
-                <rect x="330" y="268" width="26" height="36" rx="6" fill="#7752BE" />
+                <rect
+                  x="138"
+                  y="268"
+                  width="26"
+                  height="36"
+                  rx="6"
+                  fill="#7752BE"
+                />
+                <rect
+                  x="170"
+                  y="268"
+                  width="26"
+                  height="36"
+                  rx="6"
+                  fill="#FF9900"
+                />
+                <rect
+                  x="202"
+                  y="268"
+                  width="26"
+                  height="36"
+                  rx="6"
+                  fill="#F03E3D"
+                />
+                <rect
+                  x="234"
+                  y="268"
+                  width="26"
+                  height="36"
+                  rx="6"
+                  fill="#4DADF7"
+                />
+                <rect
+                  x="266"
+                  y="268"
+                  width="26"
+                  height="36"
+                  rx="6"
+                  fill="#20C997"
+                />
+                <rect
+                  x="298"
+                  y="268"
+                  width="26"
+                  height="36"
+                  rx="6"
+                  fill="#FAB005"
+                />
+                <rect
+                  x="330"
+                  y="268"
+                  width="26"
+                  height="36"
+                  rx="6"
+                  fill="#7752BE"
+                />
 
                 {/* Sharp Keys */}
-                <rect x="158" y="268" width="14" height="20" rx="4" fill="#2F281E" />
-                <rect x="190" y="268" width="14" height="20" rx="4" fill="#2F281E" />
-                <rect x="254" y="268" width="14" height="20" rx="4" fill="#2F281E" />
-                <rect x="286" y="268" width="14" height="20" rx="4" fill="#2F281E" />
-                <rect x="318" y="268" width="14" height="20" rx="4" fill="#2F281E" />
+                <rect
+                  x="158"
+                  y="268"
+                  width="14"
+                  height="20"
+                  rx="4"
+                  fill="#2F281E"
+                />
+                <rect
+                  x="190"
+                  y="268"
+                  width="14"
+                  height="20"
+                  rx="4"
+                  fill="#2F281E"
+                />
+                <rect
+                  x="254"
+                  y="268"
+                  width="14"
+                  height="20"
+                  rx="4"
+                  fill="#2F281E"
+                />
+                <rect
+                  x="286"
+                  y="268"
+                  width="14"
+                  height="20"
+                  rx="4"
+                  fill="#2F281E"
+                />
+                <rect
+                  x="318"
+                  y="268"
+                  width="14"
+                  height="20"
+                  rx="4"
+                  fill="#2F281E"
+                />
 
                 {/* Playful Waveform Pill */}
-                <rect x="242" y="224" width="128" height="28" rx="14" fill="var(--surface-peach)" />
+                <rect
+                  x="242"
+                  y="224"
+                  width="128"
+                  height="28"
+                  rx="14"
+                  fill="var(--surface-peach)"
+                />
                 <path
                   d="M 258 238 Q 272 224 286 238 T 314 238 T 342 238 T 356 238"
                   stroke="#FF9900"
@@ -277,11 +407,11 @@ export function HomePage() {
                 We design tools to unveil your musical superpowers
               </h2>
 
-              <div className="mt-12 grid gap-8 text-left sm:grid-cols-2 lg:grid-cols-4">
+              <div className="mt-12 grid gap-8 text-center sm:grid-cols-2 lg:grid-cols-4 lg:text-left">
                 {FEATURE_CARDS.map((card) => (
                   <div
                     key={card.title}
-                    className="group rounded-2xl p-3 transition hover:-translate-y-1"
+                    className="group flex flex-col items-center rounded-2xl p-3 transition hover:-translate-y-1 lg:items-start"
                   >
                     <div
                       aria-hidden="true"
@@ -331,7 +461,7 @@ export function HomePage() {
 
         {/* Alternating Section: Effortless Songwriting */}
         <section className="mx-auto grid max-w-7xl items-center gap-12 px-5 py-16 sm:px-8 lg:grid-cols-2">
-          <div>
+          <div className="mx-auto max-w-xl text-center lg:mx-0 lg:text-left">
             <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
               Effortless Creation for
             </p>
@@ -361,8 +491,12 @@ export function HomePage() {
             </div>
           </div>
 
-          {/* Hover-Reactive Songwriter & Chords Illustration */}
-          <div className="music-stage mx-auto w-full max-w-md cursor-pointer select-none">
+          {/* Mouse-Reactive Songwriter & Chords Illustration */}
+          <div
+            onMouseMove={handleStageMouseMove}
+            onMouseLeave={handleStageMouseLeave}
+            className="music-stage mx-auto w-full max-w-md cursor-pointer select-none"
+          >
             <svg
               viewBox="0 0 460 340"
               fill="none"
@@ -386,7 +520,13 @@ export function HomePage() {
                   rx="14"
                   fill="#4DADF7"
                 />
-                <text x="98" y="104" fill="#FFFFFF" fontSize="15" fontWeight="bold">
+                <text
+                  x="98"
+                  y="104"
+                  fill="#FFFFFF"
+                  fontSize="15"
+                  fontWeight="bold"
+                >
                   [Chorus] · G Major
                 </text>
 
@@ -398,7 +538,13 @@ export function HomePage() {
                   rx="14"
                   fill="#FAB005"
                 />
-                <text x="194" y="173" fill="#2F281E" fontSize="15" fontWeight="bold">
+                <text
+                  x="194"
+                  y="173"
+                  fill="#2F281E"
+                  fontSize="15"
+                  fontWeight="bold"
+                >
                   116 BPM · Indie Pop
                 </text>
 
@@ -410,7 +556,13 @@ export function HomePage() {
                   rx="14"
                   fill="#F03E3D"
                 />
-                <text x="120" y="244" fill="#FFFFFF" fontSize="15" fontWeight="bold">
+                <text
+                  x="120"
+                  y="244"
+                  fill="#FFFFFF"
+                  fontSize="15"
+                  fontWeight="bold"
+                >
                   4-Bar Beat Synced
                 </text>
               </g>
@@ -469,7 +621,7 @@ export function HomePage() {
         {/* Studio Stories */}
         <section
           id="stories"
-          className="mx-auto max-w-7xl px-5 py-16 sm:px-8 sm:py-20"
+          className="mx-auto max-w-7xl px-5 py-16 text-center sm:px-8 sm:py-20 lg:text-left"
         >
           <h2 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
             Studio Stories
@@ -500,7 +652,9 @@ export function HomePage() {
                   </span>
                 </div>
                 <div className="p-5">
-                  <p className="text-xs text-[var(--text-muted)]">{story.date}</p>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    {story.date}
+                  </p>
                   <h3
                     className={`font-display mt-2 text-base font-bold leading-snug ${
                       story.highlight ? "text-[var(--brand-amber)]" : ""

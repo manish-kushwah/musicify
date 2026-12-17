@@ -46,9 +46,9 @@ function sanitizeRequest(raw: Record<string, unknown>): GenerateSongRequest {
   };
 }
 
-async function generateWithGemini(
+async function generateWithLLM(
   req: GenerateSongRequest,
-  apiKey: string,
+  config: { endpoint: string; apiKey: string; model: string },
 ): Promise<GenerateSongResponse | null> {
   const allowedChords = getChordPoolForKey(req.key).join(", ");
   const instruction = [
@@ -62,26 +62,35 @@ async function generateWithGemini(
     `Return strict JSON with keys: "title" (string, 2-5 words), "lyrics" (string with [Intro], [Verse 1], [Chorus], [Bridge], [Outro] tags), "chords" (array of 4 chord symbols chosen from: ${allowedChords}), and "bpm" (number between 65 and 165).`,
   ].join("\n");
 
-  const res = await fetch(
-    `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${encodeURIComponent(apiKey)}`,
-    {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        contents: [{ parts: [{ text: instruction }] }],
-        generationConfig: {
-          responseMimeType: "application/json",
-          temperature: 0.85,
-        },
-      }),
+  const res = await fetch(config.endpoint, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      Authorization: `Bearer ${config.apiKey}`,
     },
-  );
+    body: JSON.stringify({
+      model: config.model,
+      response_format: { type: "json_object" },
+      temperature: 0.85,
+      messages: [
+        {
+          role: "system",
+          content:
+            "You are Musicify, a creative songwriter and music producer. Always respond with valid JSON.",
+        },
+        {
+          role: "user",
+          content: instruction,
+        },
+      ],
+    }),
+  });
 
   if (!res.ok) return null;
   const payload = (await res.json()) as {
-    candidates?: Array<{ content?: { parts?: Array<{ text?: string }> } }>;
+    choices?: Array<{ message?: { content?: string } }>;
   };
-  const rawText = payload.candidates?.[0]?.content?.parts?.[0]?.text;
+  const rawText = payload.choices?.[0]?.message?.content;
   if (!rawText) return null;
 
   const parsed = JSON.parse(rawText) as Partial<{
@@ -105,20 +114,47 @@ async function generateWithGemini(
       : req.bpm;
 
   return {
-    title: typeof parsed.title === "string" && parsed.title.trim() ? parsed.title.trim() : "Untitled AI Track",
+    title:
+      typeof parsed.title === "string" && parsed.title.trim()
+        ? parsed.title.trim()
+        : "Untitled AI Track",
     lyrics: parsed.lyrics.trim(),
     chords: validChords,
     bpm,
     key: req.key,
     melodySteps: generateMelodySteps(req.key, req.mood, req.genre, parsed.lyrics.length),
     drumPattern: getDefaultDrums(req.genre),
-    source: "gemini",
+    source: "openai",
   };
+}
+
+function getLLMConfig(): { endpoint: string; apiKey: string; model: string } | null {
+  const groqKey =
+    process.env.GROQ_API_KEY ||
+    (process.env.OPENAI_API_KEY?.startsWith("gsk_")
+      ? process.env.OPENAI_API_KEY
+      : undefined);
+
+  if (groqKey) {
+    return {
+      endpoint: "https://api.groq.com/openai/v1/chat/completions",
+      apiKey: groqKey,
+      model: "openai/gpt-oss-20b",
+    };
+  }
+  if (process.env.OPENAI_API_KEY) {
+    return {
+      endpoint: "https://api.openai.com/v1/chat/completions",
+      apiKey: process.env.OPENAI_API_KEY,
+      model: "gpt-4o-mini",
+    };
+  }
+  return null;
 }
 
 export async function GET() {
   return NextResponse.json({
-    geminiConfigured: Boolean(process.env.GEMINI_API_KEY),
+    openaiConfigured: Boolean(getLLMConfig()),
   });
 }
 
@@ -131,16 +167,16 @@ export async function POST(request: Request) {
   }
 
   const sanitized = sanitizeRequest(body);
-  const apiKey = process.env.GEMINI_API_KEY;
+  const config = getLLMConfig();
 
-  if (apiKey) {
+  if (config) {
     try {
-      const geminiResult = await generateWithGemini(sanitized, apiKey);
-      if (geminiResult) {
-        return NextResponse.json(geminiResult);
+      const llmResult = await generateWithLLM(sanitized, config);
+      if (llmResult) {
+        return NextResponse.json(llmResult);
       }
     } catch {
-      // Fall back to deterministic studio songwriter if Gemini call fails
+      // Fall back to deterministic studio songwriter if LLM call fails
     }
   }
 

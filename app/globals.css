@@ -222,56 +222,95 @@ body {
   background-color: var(--surface-subtle);
 }
 
-/* Interactive Music Illustration Hover Animations */
+/* Continuous + Mouse-Reactive Music Illustration Animations */
 @media (prefers-reduced-motion: no-preference) {
-  .music-stage .music-note-float {
-    transition: transform 0.45s cubic-bezier(0.22, 1, 0.36, 1), opacity 0.35s ease;
-  }
-  .music-stage:hover .music-note-float-a {
-    transform: translate(-6px, -14px) rotate(-10deg) scale(1.1);
-  }
-  .music-stage:hover .music-note-float-b {
-    transform: translate(8px, -18px) rotate(12deg) scale(1.12);
-  }
-  .music-stage:hover .music-note-float-c {
-    transform: translate(4px, -10px) scale(1.08);
+  .music-stage {
+    --mx: 0;
+    --my: 0;
   }
 
-  .music-stage .music-tilt {
-    transition: transform 0.5s cubic-bezier(0.22, 1, 0.36, 1);
+  .music-note-float {
+    transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+  }
+  .music-note-float-a {
+    animation: note-bob-a 4.2s ease-in-out infinite alternate;
+    transform: translate3d(calc(var(--mx) * -18px), calc(var(--my) * -16px), 0);
+  }
+  .music-note-float-b {
+    animation: note-bob-b 5.1s ease-in-out infinite alternate;
+    transform: translate3d(calc(var(--mx) * 22px), calc(var(--my) * -20px), 0);
+  }
+  .music-note-float-c {
+    animation: note-bob-a 4.7s ease-in-out infinite alternate-reverse;
+    transform: translate3d(calc(var(--mx) * 16px), calc(var(--my) * 14px), 0);
+  }
+
+  .music-tilt {
+    transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
     transform-origin: center;
-  }
-  .music-stage:hover .music-tilt {
-    transform: translateY(-6px) rotate(-2deg);
+    transform: translate3d(calc(var(--mx) * 10px), calc(var(--my) * 8px), 0)
+      rotate(calc(var(--mx) * 2.5deg));
   }
 
-  .music-stage .music-eq-bar {
-    transition: transform 0.35s ease;
+  .music-eq-bar {
     transform-origin: bottom;
   }
-  .music-stage:hover .music-eq-bar-1 {
-    transform: scaleY(1.35);
+  .music-eq-bar-1 {
+    animation: eq-dance 1.3s ease-in-out infinite alternate;
   }
-  .music-stage:hover .music-eq-bar-2 {
-    transform: scaleY(0.75);
+  .music-eq-bar-2 {
+    animation: eq-dance 1.05s ease-in-out 0.2s infinite alternate;
   }
-  .music-stage:hover .music-eq-bar-3 {
-    transform: scaleY(1.45);
+  .music-eq-bar-3 {
+    animation: eq-dance 1.45s ease-in-out 0.4s infinite alternate;
   }
-  .music-stage:hover .music-eq-bar-4 {
-    transform: scaleY(1.15);
+  .music-eq-bar-4 {
+    animation: eq-dance 1.15s ease-in-out 0.1s infinite alternate;
   }
 
-  .music-stage .music-disc {
-    transition: transform 0.8s cubic-bezier(0.22, 1, 0.36, 1);
+  .music-disc {
+    animation: disc-spin 12s linear infinite;
     transform-origin: center;
-  }
-  .music-stage:hover .music-disc {
-    transform: rotate(38deg) scale(1.04);
   }
 
   .music-ambient-pulse {
-    animation: music-pulse 7s ease-in-out infinite alternate;
+    animation: music-pulse 6s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes note-bob-a {
+  from {
+    margin-top: 0;
+  }
+  to {
+    margin-top: -10px;
+  }
+}
+
+@keyframes note-bob-b {
+  from {
+    margin-top: 0;
+  }
+  to {
+    margin-top: -14px;
+  }
+}
+
+@keyframes eq-dance {
+  from {
+    transform: scaleY(0.72);
+  }
+  to {
+    transform: scaleY(1.28);
+  }
+}
+
+@keyframes disc-spin {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
   }
 }
 

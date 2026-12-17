@@ -29,7 +29,7 @@ export interface GenerateSongResponse {
   key: MusicalKey;
   melodySteps: (number | null)[];
   drumPattern: DrumPattern;
-  source: "gemini" | "studio";
+  source: "openai" | "studio";
 }
 
 export interface LyricStats {
