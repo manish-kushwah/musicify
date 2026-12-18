@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { getLLMConfig, type LLMProviderConfig } from "@/lib/env";
 import {
   generateStudioSong,
   type GenerateSongRequest,
@@ -48,7 +49,7 @@ function sanitizeRequest(raw: Record<string, unknown>): GenerateSongRequest {
 
 async function generateWithLLM(
   req: GenerateSongRequest,
-  config: { endpoint: string; apiKey: string; model: string },
+  config: LLMProviderConfig,
 ): Promise<GenerateSongResponse | null> {
   const allowedChords = getChordPoolForKey(req.key).join(", ");
   const instruction = [
@@ -126,30 +127,6 @@ async function generateWithLLM(
     drumPattern: getDefaultDrums(req.genre),
     source: "openai",
   };
-}
-
-function getLLMConfig(): { endpoint: string; apiKey: string; model: string } | null {
-  const groqKey =
-    process.env.GROQ_API_KEY ||
-    (process.env.OPENAI_API_KEY?.startsWith("gsk_")
-      ? process.env.OPENAI_API_KEY
-      : undefined);
-
-  if (groqKey) {
-    return {
-      endpoint: "https://api.groq.com/openai/v1/chat/completions",
-      apiKey: groqKey,
-      model: "openai/gpt-oss-20b",
-    };
-  }
-  if (process.env.OPENAI_API_KEY) {
-    return {
-      endpoint: "https://api.openai.com/v1/chat/completions",
-      apiKey: process.env.OPENAI_API_KEY,
-      model: "gpt-4o-mini",
-    };
-  }
-  return null;
 }
 
 export async function GET() {
