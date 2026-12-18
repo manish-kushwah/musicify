@@ -86,20 +86,20 @@ export function HomePage() {
   };
 
   return (
-    <div className="min-h-screen bg-[var(--surface-page)] text-[var(--text-primary)]">
+    <div className="min-h-screen overflow-x-clip bg-(--surface-page) text-(--text-primary)">
       <SiteHeader />
 
       <main>
         {/* Hero Section */}
         <section className="mx-auto grid max-w-7xl items-center gap-10 px-5 pt-10 pb-16 sm:px-8 lg:grid-cols-2 lg:pt-14 lg:pb-20">
-          <div className="mx-auto max-w-xl text-center lg:mx-0 lg:text-left">
+          <div className="mx-auto min-w-0 max-w-xl text-center lg:mx-0 lg:text-left">
             <h1 className="font-display text-4xl font-bold leading-[1.12] tracking-tight sm:text-5xl">
               The AI Music &amp; Lyric{" "}
-              <span className="font-sora-serif italic font-normal text-[var(--brand-amber)]">
+              <span className="font-sora-serif italic font-normal text-(--brand-amber)">
                 superpowers
               </span>
             </h1>
-            <p className="mt-5 text-base leading-7 text-[var(--text-muted)] sm:text-lg">
+            <p className="mt-5 text-base leading-7 text-(--text-muted) sm:text-lg">
               Lyrics, beat synthesis, chord progressions, and live mixing—all in
               one playful studio. The most intuitive way to imagine and produce
               your next song.
@@ -117,11 +117,11 @@ export function HomePage() {
               <button
                 type="button"
                 onClick={handleStartCreating}
-                className="inline-flex items-center gap-2 text-sm font-semibold text-[var(--brand-amber)] transition hover:opacity-80"
+                className="inline-flex items-center gap-2 text-sm font-semibold text-(--brand-amber) transition hover:opacity-80"
               >
                 <span
                   aria-hidden="true"
-                  className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-[var(--surface-peach)] text-xs"
+                  className="inline-flex h-7 w-7 items-center justify-center rounded-full bg-(--surface-peach) text-xs"
                 >
                   ▶
                 </span>
@@ -401,7 +401,7 @@ export function HomePage() {
 
         {/* Smooth Blending Curved Peach Section: 4 Feature Badges */}
         <section id="features" className="relative overflow-hidden">
-          <div className="bg-[var(--surface-peach)] pt-14 pb-20 sm:pt-16 sm:pb-24">
+          <div className="bg-(--surface-peach) pt-14 pb-20 sm:pt-16 sm:pb-24">
             <div className="mx-auto max-w-7xl px-5 text-center sm:px-8">
               <h2 className="font-display mx-auto max-w-xl text-3xl font-bold tracking-tight sm:text-4xl">
                 We design tools to unveil your musical superpowers
@@ -423,7 +423,7 @@ export function HomePage() {
                     <h3 className="font-display mt-5 text-lg font-bold">
                       {card.title}
                     </h3>
-                    <p className="mt-2 text-sm leading-6 text-[var(--text-muted)]">
+                    <p className="mt-2 text-sm leading-6 text-(--text-muted)">
                       {card.description}
                     </p>
                   </div>
@@ -450,7 +450,7 @@ export function HomePage() {
             viewBox="0 0 1440 80"
             preserveAspectRatio="none"
             aria-hidden="true"
-            className="block h-12 w-full bg-[var(--surface-peach)] text-[var(--surface-page)] sm:h-16"
+            className="block h-12 w-full bg-(--surface-peach) text-(--surface-page) sm:h-16"
           >
             <path
               d="M0,10 C360,85 1080,85 1440,10 L1440,80 L0,80 Z"
@@ -461,14 +461,14 @@ export function HomePage() {
 
         {/* Alternating Section: Effortless Songwriting */}
         <section className="mx-auto grid max-w-7xl items-center gap-12 px-5 py-16 sm:px-8 lg:grid-cols-2">
-          <div className="mx-auto max-w-xl text-center lg:mx-0 lg:text-left">
-            <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+          <div className="mx-auto min-w-0 max-w-xl text-center lg:mx-0 lg:text-left">
+            <p className="text-xs font-bold uppercase tracking-wider text-(--text-muted)">
               Effortless Creation for
             </p>
             <h2 className="font-display mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
               Songwriters &amp; Beatmakers
             </h2>
-            <p className="mt-4 text-sm leading-7 text-[var(--text-muted)]">
+            <p className="mt-4 text-sm leading-7 text-(--text-muted)">
               Whether you start with a late-night lyric or a 4-bar chord loop,
               Musicify keeps your words, harmony, drums, and mix in sync.
             </p>
@@ -476,14 +476,14 @@ export function HomePage() {
             <div className="mt-6 space-y-4">
               <div>
                 <h3 className="text-sm font-bold">Section-Aware Lyric Pad</h3>
-                <p className="mt-1 text-sm text-[var(--text-muted)]">
+                <p className="mt-1 text-sm text-(--text-muted)">
                   Insert Verse, Pre-Chorus, Chorus, and Bridge tags with live
                   syllable and word counts.
                 </p>
               </div>
               <div>
                 <h3 className="text-sm font-bold">Live 4-Channel Mixer</h3>
-                <p className="mt-1 text-sm text-[var(--text-muted)]">
+                <p className="mt-1 text-sm text-(--text-muted)">
                   Balance Drums, Bass, Chords, and Lead with instant Mute and
                   Solo controls.
                 </p>
@@ -590,7 +590,7 @@ export function HomePage() {
             viewBox="0 0 1440 80"
             preserveAspectRatio="none"
             aria-hidden="true"
-            className="block h-12 w-full bg-[var(--surface-page)] text-[var(--surface-peach)] sm:h-16"
+            className="block h-12 w-full bg-(--surface-page) text-(--surface-peach) sm:h-16"
           >
             <path
               d="M0,70 C360,-10 1080,-10 1440,70 L1440,80 L0,80 Z"
@@ -598,12 +598,12 @@ export function HomePage() {
             />
           </svg>
 
-          <div className="bg-[var(--surface-peach)] py-16 text-center sm:py-20">
+          <div className="bg-(--surface-peach) py-16 text-center sm:py-20">
             <div className="mx-auto max-w-2xl px-5 sm:px-8">
               <h2 className="font-display text-3xl font-bold tracking-tight sm:text-4xl">
                 Need a melody spark?
               </h2>
-              <p className="mt-3 text-sm leading-7 text-[var(--text-muted)] sm:text-base">
+              <p className="mt-3 text-sm leading-7 text-(--text-muted) sm:text-base">
                 Jump straight into a fresh track workspace with a random track
                 ID, compose a beat in one click, and export your mix.
               </p>
@@ -626,7 +626,7 @@ export function HomePage() {
           <h2 className="font-display text-2xl font-bold tracking-tight sm:text-3xl">
             Studio Stories
           </h2>
-          <p className="mt-1.5 text-sm text-[var(--text-muted)]">
+          <p className="mt-1.5 text-sm text-(--text-muted)">
             See how creators blend AI lyrics and live synthesis in Musicify.
           </p>
 
@@ -652,12 +652,12 @@ export function HomePage() {
                   </span>
                 </div>
                 <div className="p-5">
-                  <p className="text-xs text-[var(--text-muted)]">
+                  <p className="text-xs text-(--text-muted)">
                     {story.date}
                   </p>
                   <h3
                     className={`font-display mt-2 text-base font-bold leading-snug ${
-                      story.highlight ? "text-[var(--brand-amber)]" : ""
+                      story.highlight ? "text-(--brand-amber)" : ""
                     }`}
                   >
                     {story.title}
@@ -670,14 +670,14 @@ export function HomePage() {
       </main>
 
       {/* Clean Blending Footer */}
-      <footer className="bg-[var(--surface-peach)] py-12">
+      <footer className="bg-(--surface-peach) py-12">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-6 px-5 sm:px-8">
           <div className="flex items-center gap-2.5">
             <MusicifyLogo size={30} />
             <span className="font-display text-lg font-bold">Musicify</span>
           </div>
 
-          <p className="text-xs text-[var(--text-muted)]">
+          <p className="text-xs text-(--text-muted)">
             Built for songwriters, beatmakers, and playful sonic experiments.
           </p>
         </div>

@@ -99,7 +99,9 @@ function subscribeSongsStore(listener: () => void): () => void {
   };
 }
 
-function commitSongsStore(updater: (prev: SongProject[]) => SongProject[]): void {
+function commitSongsStore(
+  updater: (prev: SongProject[]) => SongProject[],
+): void {
   const prev = getClientSongsSnapshot();
   const next = updater(prev);
   try {
@@ -131,12 +133,13 @@ const DRUM_LANES: Array<{ id: DrumLane; label: string; color: string }> = [
   { id: "clap", label: "Clap", color: "#7752BE" },
 ];
 
-const MIX_CHANNELS: Array<{ id: TrackChannel; label: string; color: string }> = [
-  { id: "drums", label: "Drums", color: "#F03E3D" },
-  { id: "bass", label: "Bass", color: "#7752BE" },
-  { id: "chords", label: "Chords", color: "#4DADF7" },
-  { id: "lead", label: "Lead", color: "#20C997" },
-];
+const MIX_CHANNELS: Array<{ id: TrackChannel; label: string; color: string }> =
+  [
+    { id: "drums", label: "Drums", color: "#F03E3D" },
+    { id: "bass", label: "Bass", color: "#7752BE" },
+    { id: "chords", label: "Chords", color: "#4DADF7" },
+    { id: "lead", label: "Lead", color: "#20C997" },
+  ];
 
 const CHORD_CARD_COLORS = ["#4DADF7", "#7752BE", "#F03E3D", "#20C997"];
 
@@ -261,7 +264,9 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
 
   // Mobile/Tablet tab switcher (< lg); desktop shows both side by side
-  const [mobileGeneratorTab, setMobileGeneratorTab] = useState<"lyrics" | "prompt">("lyrics");
+  const [mobileGeneratorTab, setMobileGeneratorTab] = useState<
+    "lyrics" | "prompt"
+  >("lyrics");
 
   // Feature 1: Lyric Generator state
   const [lyricTopic, setLyricTopic] = useState("");
@@ -339,7 +344,10 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
     queryFn: async () => {
       const res = await fetch("/api/generations");
       if (!res.ok) {
-        return { credits: null as number | null, generations: [] as SavedGenerationItem[] };
+        return {
+          credits: null as number | null,
+          generations: [] as SavedGenerationItem[],
+        };
       }
       const data = (await res.json()) as {
         credits?: number | null;
@@ -471,7 +479,8 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
 
       if (!response.ok) {
         throw new Error(
-          payload.error || "AI generation failed. Your credits were not deducted.",
+          payload.error ||
+            "AI generation failed. Your credits were not deducted.",
         );
       }
 
@@ -572,14 +581,19 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
     const textarea = lyricsTextareaRef.current;
     const snippet = `\n\n${tag}\n`;
     if (!textarea) {
-      updateActiveSong((s) => ({ ...s, lyrics: `${s.lyrics.trimEnd()}${snippet}` }));
+      updateActiveSong((s) => ({
+        ...s,
+        lyrics: `${s.lyrics.trimEnd()}${snippet}`,
+      }));
       return;
     }
 
     const start = textarea.selectionStart ?? activeSong.lyrics.length;
     const end = textarea.selectionEnd ?? activeSong.lyrics.length;
     const nextLyrics =
-      activeSong.lyrics.slice(0, start) + snippet + activeSong.lyrics.slice(end);
+      activeSong.lyrics.slice(0, start) +
+      snippet +
+      activeSong.lyrics.slice(end);
     updateActiveSong((s) => ({ ...s, lyrics: nextLyrics }));
 
     requestAnimationFrame(() => {
@@ -673,7 +687,8 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
     mutationFn: async () => {
       const wavBlob = await renderSongToWavBlob(activeSong, 4);
       const slug =
-        activeSong.title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "musicify";
+        activeSong.title.toLowerCase().replace(/[^a-z0-9]+/g, "-") ||
+        "musicify";
       downloadBlob(wavBlob, `${slug}.wav`);
       return slug;
     },
@@ -698,11 +713,11 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
   };
 
   return (
-    <div className="min-h-screen bg-[var(--surface-page)] text-[var(--text-primary)]">
+    <div className="min-h-screen overflow-x-clip bg-(--surface-page) text-(--text-primary)">
       <SiteHeader />
 
       {/* Smooth Peach Track Toolbar */}
-      <div className="bg-[var(--surface-peach)] py-4">
+      <div className="bg-(--surface-peach) py-4">
         <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-3 px-5 sm:px-8">
           <div className="flex flex-wrap items-center gap-2.5">
             <label className="sr-only" htmlFor="song-library-select">
@@ -715,7 +730,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                 handleStop();
                 router.push(`/create-music/${e.target.value}`);
               }}
-              className="soft-input max-w-full rounded-xl bg-[var(--surface-panel)] px-3.5 py-2 text-sm font-semibold text-[var(--text-primary)] shadow-xs sm:max-w-xs"
+              className="soft-input w-full max-w-full rounded-xl bg-(--surface-panel) px-3.5 py-2 text-sm font-semibold text-(--text-primary) shadow-xs sm:w-auto sm:max-w-xs"
             >
               {songs.map((s) => (
                 <option key={s.id} value={s.id}>
@@ -727,7 +742,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
             <button
               type="button"
               onClick={handleNewSong}
-              className="rounded-xl bg-[var(--surface-panel)] px-3.5 py-2 text-sm font-semibold shadow-xs transition hover:bg-[var(--surface-hover)]"
+              className="rounded-xl bg-(--surface-panel) px-3.5 py-2 text-sm font-semibold shadow-xs transition hover:bg-(--surface-hover)"
             >
               + New Track
             </button>
@@ -735,7 +750,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
             <button
               type="button"
               onClick={() => setDeleteDialogOpen(true)}
-              className="rounded-xl bg-[var(--surface-panel)] px-3.5 py-2 text-sm font-semibold text-[var(--danger-text)] shadow-xs transition hover:bg-[var(--surface-hover)]"
+              className="rounded-xl bg-(--surface-panel) px-3.5 py-2 text-sm font-semibold text-(--danger-text) shadow-xs transition hover:bg-(--surface-hover)"
             >
               Delete
             </button>
@@ -743,8 +758,8 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
 
           <div className="flex flex-wrap items-center gap-2.5">
             {user ? (
-              <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-panel)] px-3.5 py-1.5 text-xs font-bold text-[var(--text-primary)] shadow-xs">
-                <span aria-hidden="true" className="text-[var(--brand-amber)]">
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-(--surface-panel) px-3.5 py-1.5 text-xs font-bold text-(--text-primary) shadow-xs">
+                <span aria-hidden="true" className="text-(--brand-amber)">
                   ✦
                 </span>
                 <span>{user.credits} credits</span>
@@ -753,13 +768,13 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
               <button
                 type="button"
                 onClick={() => setAuthPromptOpen(true)}
-                className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-panel)] px-3.5 py-1.5 text-xs font-semibold text-[var(--brand-amber)] shadow-xs transition hover:bg-[var(--surface-hover)]"
+                className="inline-flex items-center gap-1.5 rounded-full bg-(--surface-panel) px-3.5 py-1.5 text-xs font-semibold text-(--brand-amber) shadow-xs transition hover:bg-(--surface-hover)"
               >
                 Sign in · 10 free credits
               </button>
             )}
 
-            <span className="inline-flex items-center gap-2 rounded-full bg-[var(--surface-panel)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text-muted)] shadow-xs">
+            <span className="inline-flex items-center gap-2 rounded-full bg-(--surface-panel) px-3.5 py-1.5 text-xs font-semibold text-(--text-muted) shadow-xs">
               <span
                 aria-hidden="true"
                 className="h-2 w-2 rounded-full"
@@ -773,7 +788,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
             <button
               type="button"
               onClick={handleExportLyrics}
-              className="rounded-xl bg-[var(--surface-panel)] px-3.5 py-2 text-sm font-semibold shadow-xs transition hover:bg-[var(--surface-hover)]"
+              className="rounded-xl bg-(--surface-panel) px-3.5 py-2 text-sm font-semibold shadow-xs transition hover:bg-(--surface-hover)"
             >
               Export Lyrics
             </button>
@@ -790,12 +805,12 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
         </div>
       </div>
 
-      <main className="mx-auto flex max-w-7xl flex-col gap-6 px-5 py-6 sm:px-8">
+      <main className="mx-auto flex w-full max-w-7xl flex-col gap-5 px-4 py-5 sm:gap-6 sm:px-8 sm:py-6">
         {/* Mobile / Tablet Tabs for the 2 Separate Generators */}
         <div
           role="tablist"
           aria-label="AI Generators"
-          className="grid grid-cols-2 gap-2 rounded-2xl bg-[var(--surface-inset)] p-1.5 lg:hidden"
+          className="grid grid-cols-2 gap-2 rounded-2xl bg-(--surface-inset) p-1.5 lg:hidden"
         >
           <button
             type="button"
@@ -804,8 +819,8 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
             onClick={() => setMobileGeneratorTab("lyrics")}
             className={`rounded-xl px-3 py-2.5 text-xs font-bold transition sm:text-sm ${
               mobileGeneratorTab === "lyrics"
-                ? "bg-[var(--surface-panel)] text-[var(--text-primary)] shadow-xs"
-                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                ? "bg-(--surface-panel) text-(--text-primary) shadow-xs"
+                : "text-(--text-muted) hover:text-(--text-primary)"
             }`}
           >
             ♪ Lyric Generator · 5 cr
@@ -817,8 +832,8 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
             onClick={() => setMobileGeneratorTab("prompt")}
             className={`rounded-xl px-3 py-2.5 text-xs font-bold transition sm:text-sm ${
               mobileGeneratorTab === "prompt"
-                ? "bg-[var(--surface-panel)] text-[var(--text-primary)] shadow-xs"
-                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+                ? "bg-(--surface-panel) text-(--text-primary) shadow-xs"
+                : "text-(--text-muted) hover:text-(--text-primary)"
             }`}
           >
             ✦ Music Prompt · 2 cr
@@ -829,7 +844,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
         {statusMessage && (
           <p
             role="status"
-            className="inline-flex items-center gap-2 self-start rounded-full bg-[var(--surface-peach)] px-4 py-1.5 text-xs font-semibold text-[var(--text-primary)]"
+            className="inline-flex items-center gap-2 self-start rounded-full bg-(--surface-peach) px-4 py-1.5 text-xs font-semibold text-(--text-primary)"
           >
             <span aria-hidden="true">
               {statusMessage.kind === "error"
@@ -843,11 +858,11 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
         )}
 
         {/* Feature 1 (Lyric Generator) & Feature 2 (Music Prompt Generator) — Side by Side on Laptops */}
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="grid min-w-0 gap-6 lg:grid-cols-2">
           {/* Feature 1: Lyric Generator */}
           <section
             aria-label="Lyric Generator"
-            className={`soft-card flex flex-col justify-between rounded-3xl p-5 sm:p-6 ${
+            className={`soft-card min-w-0 flex flex-col justify-between rounded-3xl p-4 sm:p-6 ${
               mobileGeneratorTab === "lyrics" ? "block" : "hidden lg:flex"
             }`}
           >
@@ -857,11 +872,11 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                   <h2 className="font-display text-xl font-bold tracking-tight">
                     Lyric Generator
                   </h2>
-                  <p className="text-xs text-[var(--text-muted)]">
+                  <p className="text-xs text-(--text-muted)">
                     Write full lyrics from a topic, genre, mood, and language
                   </p>
                 </div>
-                <span className="rounded-full bg-[var(--surface-peach)] px-3 py-1 text-xs font-bold text-[var(--brand-amber)]">
+                <span className="rounded-full bg-(--surface-peach) px-3 py-1 text-xs font-bold text-(--brand-amber)">
                   5 credits
                 </span>
               </div>
@@ -870,7 +885,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                 <div>
                   <label
                     htmlFor="lyric-topic"
-                    className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                    className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-(--text-muted)"
                   >
                     Song Topic or Idea
                   </label>
@@ -880,7 +895,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                     value={lyricTopic}
                     onChange={(e) => setLyricTopic(e.target.value)}
                     placeholder="e.g. Driving past neon billboards after midnight rain..."
-                    className="soft-input w-full rounded-xl px-4 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+                    className="soft-input w-full rounded-xl px-4 py-2.5 text-sm text-(--text-primary) placeholder:text-(--text-muted)"
                   />
                 </div>
 
@@ -888,7 +903,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                   <div>
                     <label
                       htmlFor="lyric-genre"
-                      className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                      className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-(--text-muted)"
                     >
                       Music Genre
                     </label>
@@ -909,7 +924,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                   <div>
                     <label
                       htmlFor="lyric-mood"
-                      className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                      className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-(--text-muted)"
                     >
                       Mood
                     </label>
@@ -930,7 +945,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                   <div>
                     <label
                       htmlFor="lyric-language"
-                      className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                      className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-(--text-muted)"
                     >
                       Language
                     </label>
@@ -975,7 +990,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                     Boolean(user && user.credits < CREDIT_COSTS.lyrics)
                   }
                   onClick={() => handleGenerateAI(sub.id)}
-                  className="rounded-xl bg-[var(--surface-inset)] px-3.5 py-2.5 text-xs font-semibold transition hover:bg-[var(--surface-hover)] disabled:opacity-50"
+                  className="rounded-xl bg-(--surface-inset) px-3.5 py-2.5 text-xs font-semibold transition hover:bg-(--surface-hover) disabled:opacity-50"
                 >
                   {sub.label}
                 </button>
@@ -986,7 +1001,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
           {/* Feature 2: Music Prompt Generator */}
           <section
             aria-label="Music Prompt Generator"
-            className={`soft-card flex flex-col justify-between rounded-3xl p-5 sm:p-6 ${
+            className={`soft-card min-w-0 flex flex-col justify-between rounded-3xl p-4 sm:p-6 ${
               mobileGeneratorTab === "prompt" ? "block" : "hidden lg:flex"
             }`}
           >
@@ -996,11 +1011,12 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                   <h2 className="font-display text-xl font-bold tracking-tight">
                     Music Prompt Generator
                   </h2>
-                  <p className="text-xs text-[var(--text-muted)]">
-                    Build a detailed AI music prompt for Suno, Udio &amp; beat engines
+                  <p className="text-xs text-(--text-muted)">
+                    Build a detailed AI music prompt for Suno, Udio &amp; beat
+                    engines
                   </p>
                 </div>
-                <span className="rounded-full bg-[var(--surface-peach)] px-3 py-1 text-xs font-bold text-[#7752BE]">
+                <span className="rounded-full bg-(--surface-peach) px-3 py-1 text-xs font-bold text-[#7752BE]">
                   2 credits
                 </span>
               </div>
@@ -1009,7 +1025,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                 <div>
                   <label
                     htmlFor="music-idea"
-                    className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                    className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-(--text-muted)"
                   >
                     Music Idea
                   </label>
@@ -1019,7 +1035,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                     value={promptIdea}
                     onChange={(e) => setPromptIdea(e.target.value)}
                     placeholder="e.g. Dreamy rooftop sunset groove with warm analog chords..."
-                    className="soft-input w-full rounded-xl px-4 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+                    className="soft-input w-full rounded-xl px-4 py-2.5 text-sm text-(--text-primary) placeholder:text-(--text-muted)"
                   />
                 </div>
 
@@ -1027,7 +1043,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                   <div>
                     <label
                       htmlFor="prompt-genre"
-                      className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                      className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-(--text-muted)"
                     >
                       Genre
                     </label>
@@ -1048,7 +1064,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                   <div>
                     <label
                       htmlFor="prompt-mood"
-                      className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                      className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-(--text-muted)"
                     >
                       Mood
                     </label>
@@ -1069,7 +1085,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                   <div>
                     <label
                       htmlFor="prompt-vocal"
-                      className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                      className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-(--text-muted)"
                     >
                       Vocal Style
                     </label>
@@ -1090,7 +1106,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                   <div>
                     <label
                       htmlFor="prompt-tempo"
-                      className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                      className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-(--text-muted)"
                     >
                       Tempo or Energy
                     </label>
@@ -1110,7 +1126,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                 </div>
 
                 <div>
-                  <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                  <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-(--text-muted)">
                     Instruments
                   </span>
                   <div className="flex flex-wrap gap-1.5">
@@ -1131,7 +1147,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                           className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
                             selected
                               ? "bg-[#7752BE] text-white shadow-xs"
-                              : "bg-[var(--surface-inset)] text-[var(--text-muted)] hover:bg-[var(--surface-hover)]"
+                              : "bg-(--surface-inset) text-(--text-muted) hover:bg-(--surface-hover)"
                           }`}
                         >
                           {inst}
@@ -1143,23 +1159,25 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
               </div>
 
               {generatedMusicPrompt && (
-                <div className="mt-4 rounded-2xl bg-[var(--surface-inset)] p-3.5">
+                <div className="mt-4 rounded-2xl bg-(--surface-inset) p-3.5">
                   <div className="flex items-center justify-between gap-2">
-                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-(--text-muted)">
                       Generated AI Music Prompt
                     </span>
                     <button
                       type="button"
                       onClick={() => {
-                        void navigator.clipboard?.writeText(generatedMusicPrompt);
+                        void navigator.clipboard?.writeText(
+                          generatedMusicPrompt,
+                        );
                         setCopiedPrompt(true);
                       }}
-                      className="rounded-lg bg-[var(--surface-panel)] px-2.5 py-1 text-[11px] font-semibold shadow-xs transition hover:bg-[var(--surface-hover)]"
+                      className="rounded-lg bg-(--surface-panel) px-2.5 py-1 text-[11px] font-semibold shadow-xs transition hover:bg-(--surface-hover)"
                     >
                       {copiedPrompt ? "Copied ✓" : "Copy Prompt"}
                     </button>
                   </div>
-                  <p className="mt-1.5 text-xs leading-6 text-[var(--text-primary)]">
+                  <p className="mt-1.5 text-xs leading-6 text-(--text-primary)">
                     {generatedMusicPrompt}
                   </p>
                 </div>
@@ -1185,11 +1203,11 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
         </div>
 
         {/* Two-Pane Workspace */}
-        <div className="grid gap-6 lg:grid-cols-2">
+        <div className="grid min-w-0 gap-6 lg:grid-cols-2">
           {/* Left Pane: Lyrics Editor */}
-          <section className="soft-card flex flex-col rounded-3xl p-5 sm:p-6">
+          <section className="soft-card min-w-0 flex flex-col rounded-3xl p-4 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3 pb-3">
-              <div className="min-w-[12rem] flex-1">
+              <div className="min-w-48 flex-1">
                 <label htmlFor="song-title" className="sr-only">
                   Song title
                 </label>
@@ -1200,25 +1218,25 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                   onChange={(e) =>
                     updateActiveSong((s) => ({ ...s, title: e.target.value }))
                   }
-                  className="font-display w-full rounded-xl bg-transparent px-2 py-1 text-2xl font-bold tracking-tight transition hover:bg-[var(--surface-inset)] focus:bg-[var(--surface-inset)]"
+                  className="font-display w-full rounded-xl bg-transparent px-2 py-1 text-2xl font-bold tracking-tight transition hover:bg-(--surface-inset) focus:bg-(--surface-inset)"
                 />
               </div>
 
-              <div className="flex flex-wrap gap-1.5 text-xs font-medium text-[var(--text-muted)]">
-                <span className="rounded-full bg-[var(--surface-inset)] px-2.5 py-1">
+              <div className="flex flex-wrap gap-1.5 text-xs font-medium text-(--text-muted)">
+                <span className="rounded-full bg-(--surface-inset) px-2.5 py-1">
                   {lyricStats.sections} sections
                 </span>
-                <span className="rounded-full bg-[var(--surface-inset)] px-2.5 py-1">
+                <span className="rounded-full bg-(--surface-inset) px-2.5 py-1">
                   {lyricStats.lines} lines
                 </span>
-                <span className="rounded-full bg-[var(--surface-inset)] px-2.5 py-1">
+                <span className="rounded-full bg-(--surface-inset) px-2.5 py-1">
                   {lyricStats.words} words
                 </span>
               </div>
             </div>
 
             <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              <span className="mr-1 text-xs font-semibold text-[var(--text-muted)]">
+              <span className="mr-1 text-xs font-semibold text-(--text-muted)">
                 Insert:
               </span>
               {SECTION_TAGS.map(({ tag, color }) => (
@@ -1226,7 +1244,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                   key={tag}
                   type="button"
                   onClick={() => handleInsertSection(tag)}
-                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-inset)] px-3 py-1 font-mono text-xs font-medium transition hover:bg-[var(--surface-hover)]"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-(--surface-inset) px-3 py-1 font-mono text-xs font-medium transition hover:bg-(--surface-hover)"
                 >
                   <span
                     aria-hidden="true"
@@ -1251,12 +1269,12 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
               rows={18}
               spellCheck
               placeholder="Write your lyrics here or generate them with AI above..."
-              className="soft-input mt-4 min-h-[16rem] w-full flex-1 resize-y rounded-2xl p-4 font-mono text-sm leading-7 text-[var(--text-primary)] placeholder:text-[var(--text-muted)] sm:min-h-[22rem] lg:min-h-[24rem]"
+              className="soft-input mt-4 min-h-64 w-full flex-1 resize-y rounded-2xl p-4 font-mono text-sm leading-7 text-(--text-primary) placeholder:text-(--text-muted) sm:min-h-88 lg:min-h-96"
             />
           </section>
 
           {/* Right Pane: Beat & Music Studio */}
-          <section className="soft-card flex flex-col gap-5 rounded-3xl p-5 sm:p-6">
+          <section className="soft-card min-w-0 flex flex-col gap-5 rounded-3xl p-4 sm:p-6">
             <div className="flex flex-wrap items-center justify-between gap-3">
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -1271,12 +1289,12 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                 <button
                   type="button"
                   onClick={handleStop}
-                  className="rounded-xl bg-[var(--surface-inset)] px-3.5 py-2 text-sm font-semibold transition hover:bg-[var(--surface-hover)]"
+                  className="rounded-xl bg-(--surface-inset) px-3.5 py-2 text-sm font-semibold transition hover:bg-(--surface-hover)"
                 >
                   <span aria-hidden="true">■ </span>Stop
                 </button>
 
-                <span className="rounded-full bg-[var(--surface-peach)] px-3 py-1.5 font-mono text-xs font-semibold text-[var(--text-muted)]">
+                <span className="rounded-full bg-(--surface-peach) px-3 py-1.5 font-mono text-xs font-semibold text-(--text-muted)">
                   Bar {currentBar + 1}/4 · Step {currentStep + 1}/16
                 </span>
               </div>
@@ -1293,7 +1311,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                 className={`rounded-xl px-3.5 py-2 text-xs font-semibold transition ${
                   hearLyrics
                     ? "bg-[#7752BE] text-white shadow-xs"
-                    : "bg-[var(--surface-inset)] text-[var(--text-muted)] hover:bg-[var(--surface-hover)]"
+                    : "bg-(--surface-inset) text-(--text-muted) hover:bg-(--surface-hover)"
                 }`}
               >
                 {hearLyrics ? "♪ Hear Lyrics: On" : "♪ Hear Lyrics: Off"}
@@ -1302,7 +1320,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
               <button
                 type="button"
                 onClick={handleComposeBeat}
-                className="rounded-xl bg-[var(--surface-inset)] px-3.5 py-2 text-xs font-semibold transition hover:bg-[var(--surface-hover)]"
+                className="rounded-xl bg-(--surface-inset) px-3.5 py-2 text-xs font-semibold transition hover:bg-(--surface-hover)"
               >
                 ↻ AI Compose Beat
               </button>
@@ -1311,7 +1329,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
             {isPlaying && activeLyricLine && (
               <p
                 role="status"
-                className="rounded-2xl bg-[var(--surface-peach)] px-4 py-2 text-xs font-semibold text-[var(--text-primary)]"
+                className="rounded-2xl bg-(--surface-peach) px-4 py-2 text-xs font-semibold text-(--text-primary)"
               >
                 <span className="mr-2 text-[#7752BE]">♪ Singing:</span>
                 <span className="font-sora-serif text-sm italic">
@@ -1327,11 +1345,11 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
             />
 
             {/* Tempo & Master Volume */}
-            <div className="grid gap-4 rounded-2xl bg-[var(--surface-inset)] p-4 sm:grid-cols-2">
+            <div className="grid gap-4 rounded-2xl bg-(--surface-inset) p-4 sm:grid-cols-2">
               <div>
                 <div className="mb-1.5 flex items-center justify-between text-xs font-semibold">
                   <label htmlFor="bpm-slider">Tempo</label>
-                  <span className="font-mono text-[var(--text-muted)]">
+                  <span className="font-mono text-(--text-muted)">
                     {activeSong.bpm} BPM
                   </span>
                 </div>
@@ -1341,12 +1359,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                   min={60}
                   max={170}
                   value={activeSong.bpm}
-                  style={rangeProgressStyle(
-                    activeSong.bpm,
-                    60,
-                    170,
-                    "#4DADF7",
-                  )}
+                  style={rangeProgressStyle(activeSong.bpm, 60, 170, "#4DADF7")}
                   onChange={(e) =>
                     updateActiveSong((s) => ({
                       ...s,
@@ -1360,7 +1373,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
               <div>
                 <div className="mb-1.5 flex items-center justify-between text-xs font-semibold">
                   <label htmlFor="master-vol-slider">Master Volume</label>
-                  <span className="font-mono text-[var(--text-muted)]">
+                  <span className="font-mono text-(--text-muted)">
                     {masterVolume}%
                   </span>
                 </div>
@@ -1370,12 +1383,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                   min={0}
                   max={100}
                   value={masterVolume}
-                  style={rangeProgressStyle(
-                    masterVolume,
-                    0,
-                    100,
-                    "#FF9900",
-                  )}
+                  style={rangeProgressStyle(masterVolume, 0, 100, "#FF9900")}
                   onChange={(e) => setMasterVolume(Number(e.target.value))}
                   className="w-full cursor-pointer"
                 />
@@ -1385,10 +1393,10 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
             {/* 4-Bar Chord Progression */}
             <div>
               <div className="mb-2.5 flex items-center justify-between">
-                <h2 className="text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                <h2 className="text-xs font-semibold uppercase tracking-wider text-(--text-muted)">
                   Chord Progression (click a bar to cycle)
                 </h2>
-                <span className="font-sora-serif text-base italic text-[var(--text-muted)]">
+                <span className="font-sora-serif text-base italic text-(--text-muted)">
                   in {activeSong.key}
                 </span>
               </div>
@@ -1411,12 +1419,12 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                       className={`rounded-2xl px-3 py-3 text-center transition ${
                         isBarActive
                           ? "shadow-md"
-                          : "bg-[var(--surface-inset)] hover:bg-[var(--surface-hover)]"
+                          : "bg-(--surface-inset) hover:bg-(--surface-hover)"
                       }`}
                     >
                       <span
                         className={`block text-[10px] font-semibold uppercase ${
-                          isBarActive ? "text-white/85" : "text-[var(--text-muted)]"
+                          isBarActive ? "text-white/85" : "text-(--text-muted)"
                         }`}
                       >
                         Bar {barIdx + 1}
@@ -1432,51 +1440,58 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
 
             {/* 16-Step Drum Sequencer */}
             <div>
-              <h2 className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              <h2 className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-(--text-muted)">
                 16-Step Drum Sequencer
               </h2>
-              <div className="space-y-2 overflow-x-auto rounded-2xl bg-[var(--surface-inset)] p-3.5">
+              <div className="space-y-2 rounded-2xl bg-(--surface-inset) p-2.5 sm:p-3.5">
                 {DRUM_LANES.map((lane) => (
                   <div
                     key={lane.id}
-                    className="grid min-w-[26rem] grid-cols-[3.75rem_1fr] items-center gap-2 sm:min-w-0 sm:grid-cols-[4.5rem_1fr]"
+                    className="grid grid-cols-[3.25rem_1fr] items-center gap-1.5 sm:grid-cols-[4.5rem_1fr] sm:gap-2"
                   >
-                    <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-[var(--text-muted)]">
+                    <span className="inline-flex items-center gap-1 text-[11px] font-semibold text-(--text-muted) sm:gap-1.5 sm:text-xs">
                       <span
                         aria-hidden="true"
-                        className="h-2 w-2 rounded-full"
+                        className="h-2 w-2 shrink-0 rounded-full"
                         style={{ background: lane.color }}
                       />
-                      <span>{lane.label}</span>
+                      <span className="truncate">{lane.label}</span>
                     </span>
-                    <div className="grid grid-cols-16 gap-1">
-                      {activeSong.drumPattern[lane.id].map((active, stepIdx) => {
-                        const isPlayhead = isPlaying && currentStep === stepIdx;
-                        const isBeatStart = stepIdx % 4 === 0;
-                        return (
-                          <button
-                            key={stepIdx}
-                            type="button"
-                            aria-pressed={active}
-                            aria-label={`${lane.label} step ${stepIdx + 1}`}
-                            onClick={() => handleToggleDrumStep(lane.id, stepIdx)}
-                            style={
-                              active ? { backgroundColor: lane.color } : undefined
-                            }
-                            className={`h-7 rounded-lg transition ${
-                              active
-                                ? "shadow-xs"
-                                : isBeatStart
-                                  ? "bg-[var(--surface-subtle)] hover:bg-[var(--surface-hover)]"
-                                  : "bg-[var(--surface-panel)]/70 hover:bg-[var(--surface-hover)]"
-                            } ${
-                              isPlayhead
-                                ? "ring-2 ring-[var(--brand-amber)] ring-offset-1 ring-offset-[var(--surface-inset)]"
-                                : ""
-                            }`}
-                          />
-                        );
-                      })}
+                    <div className="grid grid-cols-16 gap-0.5 sm:gap-1">
+                      {activeSong.drumPattern[lane.id].map(
+                        (active, stepIdx) => {
+                          const isPlayhead =
+                            isPlaying && currentStep === stepIdx;
+                          const isBeatStart = stepIdx % 4 === 0;
+                          return (
+                            <button
+                              key={stepIdx}
+                              type="button"
+                              aria-pressed={active}
+                              aria-label={`${lane.label} step ${stepIdx + 1}`}
+                              onClick={() =>
+                                handleToggleDrumStep(lane.id, stepIdx)
+                              }
+                              style={
+                                active
+                                  ? { backgroundColor: lane.color }
+                                  : undefined
+                              }
+                              className={`h-7 rounded-lg transition ${
+                                active
+                                  ? "shadow-xs"
+                                  : isBeatStart
+                                    ? "bg-(--surface-subtle) hover:bg-(--surface-hover)"
+                                    : "bg-(--surface-panel)/70 hover:bg-(--surface-hover)"
+                              } ${
+                                isPlayhead
+                                  ? "ring-2 ring-(--brand-amber) ring-offset-1 ring-offset-(--surface-inset)"
+                                  : ""
+                              }`}
+                            />
+                          );
+                        },
+                      )}
                     </div>
                   </div>
                 ))}
@@ -1485,7 +1500,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
 
             {/* 4-Channel Mixer */}
             <div>
-              <h2 className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+              <h2 className="mb-2.5 text-xs font-semibold uppercase tracking-wider text-(--text-muted)">
                 Track Mixer
               </h2>
               <div className="grid gap-2.5 sm:grid-cols-2">
@@ -1495,7 +1510,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                   return (
                     <div
                       key={ch.id}
-                      className="rounded-2xl bg-[var(--surface-inset)] p-3.5"
+                      className="rounded-2xl bg-(--surface-inset) p-3.5"
                     >
                       <div className="flex items-center justify-between gap-2">
                         <label
@@ -1519,8 +1534,8 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                             }
                             className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold transition ${
                               mix.muted
-                                ? "bg-[var(--danger)] text-white"
-                                : "bg-[var(--surface-panel)] text-[var(--text-muted)] hover:bg-[var(--surface-hover)]"
+                                ? "bg-(--danger) text-white"
+                                : "bg-(--surface-panel) text-(--text-muted) hover:bg-(--surface-hover)"
                             }`}
                           >
                             M
@@ -1534,8 +1549,8 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                             }
                             className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold transition ${
                               mix.solo
-                                ? "bg-[var(--brand-amber)] text-white"
-                                : "bg-[var(--surface-panel)] text-[var(--text-muted)] hover:bg-[var(--surface-hover)]"
+                                ? "bg-(--brand-amber) text-white"
+                                : "bg-(--surface-panel) text-(--text-muted) hover:bg-(--surface-hover)"
                             }`}
                           >
                             S
@@ -1557,7 +1572,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                           }
                           className="w-full cursor-pointer"
                         />
-                        <span className="w-9 text-right font-mono text-[11px] text-[var(--text-muted)]">
+                        <span className="w-9 text-right font-mono text-[11px] text-(--text-muted)">
                           {pct}%
                         </span>
                       </div>
@@ -1576,7 +1591,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
               <h2 className="font-display text-lg font-bold tracking-tight">
                 Saved Prompts &amp; Lyrics
               </h2>
-              <span className="text-xs font-medium text-[var(--text-muted)]">
+              <span className="text-xs font-medium text-(--text-muted)">
                 Synced with Supabase
               </span>
             </div>
@@ -1597,9 +1612,9 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                       text: `Loaded "${item.title || item.kind}" from your Supabase history.`,
                     });
                   }}
-                  className="rounded-2xl bg-[var(--surface-inset)] p-4 text-left transition hover:bg-[var(--surface-hover)]"
+                  className="rounded-2xl bg-(--surface-inset) p-4 text-left transition hover:bg-(--surface-hover)"
                 >
-                  <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[var(--text-muted)]">
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-(--text-muted)">
                     <span className="uppercase">
                       {item.kind === "prompt" ? "Music Prompt" : "Lyrics"} ·{" "}
                       {item.credits_used} cr
@@ -1608,10 +1623,10 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                       {item.genre} · {item.bpm} BPM
                     </span>
                   </div>
-                  <p className="font-display mt-1.5 truncate text-sm font-bold text-[var(--text-primary)]">
+                  <p className="font-display mt-1.5 truncate text-sm font-bold text-(--text-primary)">
                     {item.title || "Untitled Track"}
                   </p>
-                  <p className="mt-1 line-clamp-2 text-xs text-[var(--text-muted)]">
+                  <p className="mt-1 line-clamp-2 text-xs text-(--text-muted)">
                     {item.lyrics || item.prompt}
                   </p>
                 </button>

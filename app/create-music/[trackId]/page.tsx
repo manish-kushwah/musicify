@@ -16,7 +16,7 @@ export default function CreateMusicTrackPage({
   params: Promise<{ trackId: string }>;
 }) {
   return (
-    <Suspense fallback={<div className="min-h-screen bg-[var(--surface-page)]" />}>
+    <Suspense fallback={<div className="min-h-screen bg-(--surface-page)" />}>
       <TrackStudioLoader params={params} />
     </Suspense>
   );

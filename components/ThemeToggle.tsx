@@ -91,7 +91,7 @@ export function ThemeToggle() {
       aria-checked={isDark}
       aria-label="Dark theme"
       onClick={handleToggle}
-      className="soft-input relative inline-flex h-8 w-14 shrink-0 items-center rounded-full p-1 transition hover:bg-[var(--surface-hover)]"
+      className="soft-input relative inline-flex h-8 w-14 shrink-0 items-center rounded-full p-1 transition hover:bg-(--surface-hover)"
     >
       <span
         aria-hidden="true"
