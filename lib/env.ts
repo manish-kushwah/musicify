@@ -42,7 +42,21 @@ export function getLLMConfig(): LLMProviderConfig | null {
   }
 
   console.warn(
-    "[env] Neither GROQ_API_KEY nor OPENAI_API_KEY is configured. Falling back to Built-in Studio AI.",
+    "[env] Neither GROQ_API_KEY nor OPENAI_API_KEY is configured.",
   );
   return null;
+}
+
+export interface SupabaseEnvConfig {
+  url: string;
+  publishableKey: string;
+}
+
+export function getSupabaseEnv(): SupabaseEnvConfig | null {
+  const url = readOptionalEnv("NEXT_PUBLIC_SUPABASE_URL");
+  const publishableKey = readOptionalEnv("NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY");
+  if (!url || !publishableKey) {
+    return null;
+  }
+  return { url, publishableKey };
 }

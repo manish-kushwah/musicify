@@ -1,158 +1,164 @@
 "use client";
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { getSupabaseBrowserClient } from "@/lib/supabase/client";
+
 export interface AuthUser {
   id: string;
   name: string;
   email: string;
+  credits: number;
 }
 
-interface StoredUserRecord extends AuthUser {
-  password: string;
+export const AUTH_QUERY_KEY = ["auth-session"] as const;
+
+export async function fetchAuthSession(): Promise<AuthUser | null> {
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase) return null;
+
+  const {
+    data: { user },
+  } = await supabase.auth.getUser();
+
+  if (!user) return null;
+
+  const { data: profile } = await supabase
+    .from("profiles")
+    .select("name, email, credits")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  const fallbackName =
+    (user.user_metadata?.name as string | undefined) ||
+    user.email?.split("@")[0] ||
+    "Creator";
+
+  return {
+    id: user.id,
+    name: profile?.name || fallbackName,
+    email: profile?.email || user.email || "",
+    credits: typeof profile?.credits === "number" ? profile.credits : 10,
+  };
 }
 
-const SESSION_KEY = "musicify.auth.session.v1";
-const USERS_KEY = "musicify.auth.users.v1";
-
-let cachedRawSession: string | null = null;
-let cachedSessionUser: AuthUser | null = null;
-const authListeners = new Set<() => void>();
-
-export function getServerAuthSnapshot(): AuthUser | null {
-  return null;
+export function useAuthUser() {
+  return useQuery({
+    queryKey: AUTH_QUERY_KEY,
+    queryFn: fetchAuthSession,
+  });
 }
 
-export function getClientAuthSnapshot(): AuthUser | null {
-  if (typeof window === "undefined") return null;
-  try {
-    const raw = window.localStorage.getItem(SESSION_KEY);
-    if (raw === cachedRawSession) return cachedSessionUser;
-    cachedRawSession = raw;
-    if (raw) {
-      const parsed = JSON.parse(raw) as AuthUser;
-      if (parsed && typeof parsed.email === "string") {
-        cachedSessionUser = parsed;
-        return cachedSessionUser;
+export function useUpdateCredits() {
+  const queryClient = useQueryClient();
+  return (credits: number) => {
+    queryClient.setQueryData<AuthUser | null>(AUTH_QUERY_KEY, (prev) =>
+      prev ? { ...prev, credits } : prev,
+    );
+  };
+}
+
+export function useSignOut() {
+  const queryClient = useQueryClient();
+  return useMutation({
+    mutationFn: async () => {
+      const supabase = getSupabaseBrowserClient();
+      if (supabase) {
+        await supabase.auth.signOut();
       }
-    }
-  } catch {
-    // Ignore storage errors
-  }
-  cachedSessionUser = null;
-  return null;
+    },
+    onSuccess: () => {
+      queryClient.setQueryData(AUTH_QUERY_KEY, null);
+      queryClient.removeQueries({ queryKey: ["generations"] });
+    },
+  });
 }
 
-export function subscribeAuthStore(listener: () => void): () => void {
-  authListeners.add(listener);
-  const onStorage = (e: StorageEvent) => {
-    if (e.key === SESSION_KEY) listener();
-  };
-  window.addEventListener("storage", onStorage);
-  return () => {
-    authListeners.delete(listener);
-    window.removeEventListener("storage", onStorage);
-  };
-}
-
-function notifyAuthListeners(): void {
-  for (const listener of authListeners) {
-    listener();
-  }
-}
-
-function getStoredUsers(): StoredUserRecord[] {
-  try {
-    const raw = window.localStorage.getItem(USERS_KEY);
-    if (!raw) return [];
-    const parsed = JSON.parse(raw) as StoredUserRecord[];
-    return Array.isArray(parsed) ? parsed : [];
-  } catch {
-    return [];
-  }
-}
-
-export function signUpUser(
+export async function signUpUser(
   name: string,
   email: string,
   password: string,
-): { ok: true; user: AuthUser } | { ok: false; error: string } {
+): Promise<{ ok: true; user: AuthUser; message?: string } | { ok: false; error: string }> {
   const cleanName = name.trim();
   const cleanEmail = email.trim().toLowerCase();
-  if (!cleanName || !cleanEmail || password.length < 4) {
+  if (!cleanName || !cleanEmail || password.length < 6) {
     return {
       ok: false,
-      error: "Please enter your name, email, and a password (4+ characters).",
+      error: "Please enter your name, email, and a password (6+ characters).",
     };
   }
 
-  const users = getStoredUsers();
-  if (users.some((u) => u.email === cleanEmail)) {
-    return { ok: false, error: "An account with this email already exists." };
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase) {
+    return {
+      ok: false,
+      error: "Supabase is not configured. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.",
+    };
   }
 
-  const newUser: StoredUserRecord = {
-    id: `user-${Date.now()}`,
-    name: cleanName,
+  const { data, error } = await supabase.auth.signUp({
     email: cleanEmail,
     password,
-  };
+    options: {
+      data: { name: cleanName },
+    },
+  });
 
-  try {
-    window.localStorage.setItem(USERS_KEY, JSON.stringify([...users, newUser]));
-    const sessionUser: AuthUser = {
-      id: newUser.id,
-      name: newUser.name,
-      email: newUser.email,
-    };
-    const rawSession = JSON.stringify(sessionUser);
-    cachedRawSession = rawSession;
-    cachedSessionUser = sessionUser;
-    window.localStorage.setItem(SESSION_KEY, rawSession);
-    notifyAuthListeners();
-    return { ok: true, user: sessionUser };
-  } catch {
-    return { ok: false, error: "Could not save account in this browser." };
+  if (error) {
+    return { ok: false, error: error.message };
   }
+
+  if (!data.session) {
+    return {
+      ok: true,
+      user: {
+        id: data.user?.id ?? "",
+        name: cleanName,
+        email: cleanEmail,
+        credits: 10,
+      },
+      message: "Account created! Please check your email to confirm, then sign in.",
+    };
+  }
+
+  const synced = await fetchAuthSession();
+  return {
+    ok: true,
+    user: synced ?? {
+      id: data.user?.id ?? "",
+      name: cleanName,
+      email: cleanEmail,
+      credits: 10,
+    },
+  };
 }
 
-export function signInUser(
+export async function signInUser(
   email: string,
   password: string,
-): { ok: true; user: AuthUser } | { ok: false; error: string } {
+): Promise<{ ok: true; user: AuthUser } | { ok: false; error: string }> {
   const cleanEmail = email.trim().toLowerCase();
-  const users = getStoredUsers();
-  const match = users.find(
-    (u) => u.email === cleanEmail && u.password === password,
-  );
-  if (!match) {
-    return { ok: false, error: "Invalid email or password." };
+  const supabase = getSupabaseBrowserClient();
+  if (!supabase) {
+    return {
+      ok: false,
+      error: "Supabase is not configured. Add NEXT_PUBLIC_SUPABASE_URL and NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY.",
+    };
   }
 
-  const sessionUser: AuthUser = {
-    id: match.id,
-    name: match.name,
-    email: match.email,
-  };
-  try {
-    const rawSession = JSON.stringify(sessionUser);
-    cachedRawSession = rawSession;
-    cachedSessionUser = sessionUser;
-    window.localStorage.setItem(SESSION_KEY, rawSession);
-    notifyAuthListeners();
-  } catch {
-    // Ignore storage errors
-  }
-  return { ok: true, user: sessionUser };
-}
+  const { error } = await supabase.auth.signInWithPassword({
+    email: cleanEmail,
+    password,
+  });
 
-export function signOutUser(): void {
-  try {
-    cachedRawSession = null;
-    cachedSessionUser = null;
-    window.localStorage.removeItem(SESSION_KEY);
-    notifyAuthListeners();
-  } catch {
-    // Ignore storage errors
+  if (error) {
+    return { ok: false, error: error.message };
   }
+
+  const synced = await fetchAuthSession();
+  if (!synced) {
+    return { ok: false, error: "Could not load user profile." };
+  }
+  return { ok: true, user: synced };
 }
 
 export function generateRandomTrackId(): string {

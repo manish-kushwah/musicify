@@ -2,14 +2,8 @@
 
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
-import { useState, useSyncExternalStore } from "react";
-import {
-  generateRandomTrackId,
-  getClientAuthSnapshot,
-  getServerAuthSnapshot,
-  signOutUser,
-  subscribeAuthStore,
-} from "@/lib/auth";
+import { useState } from "react";
+import { generateRandomTrackId, useAuthUser, useSignOut } from "@/lib/auth";
 import { AuthModal, type AuthMode } from "./AuthModal";
 import { MusicifyLogo } from "./MusicifyLogo";
 import { ThemeToggle } from "./ThemeToggle";
@@ -17,11 +11,8 @@ import { ThemeToggle } from "./ThemeToggle";
 export function SiteHeader() {
   const pathname = usePathname();
   const router = useRouter();
-  const user = useSyncExternalStore(
-    subscribeAuthStore,
-    getClientAuthSnapshot,
-    getServerAuthSnapshot,
-  );
+  const { data: user } = useAuthUser();
+  const signOutMutation = useSignOut();
 
   const [authOpen, setAuthOpen] = useState(false);
   const [authMode, setAuthMode] = useState<AuthMode>("signin");
@@ -92,16 +83,25 @@ export function SiteHeader() {
             </Link>
           </nav>
 
-          {/* Desktop Auth + Theme Switch */}
+          {/* Desktop Auth + Credits + Theme Switch */}
           <div className="hidden items-center gap-2.5 md:flex">
             {user ? (
               <>
-                <span className="rounded-full bg-[var(--surface-peach)] px-3 py-1.5 text-xs font-semibold text-[var(--text-primary)]">
+                <span
+                  title="Available AI generation credits"
+                  className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-peach)] px-3 py-1.5 text-xs font-bold text-[var(--text-primary)]"
+                >
+                  <span aria-hidden="true" className="text-[var(--brand-amber)]">
+                    ✦
+                  </span>
+                  <span>{user.credits} credits</span>
+                </span>
+                <span className="rounded-full bg-[var(--surface-inset)] px-3 py-1.5 text-xs font-semibold text-[var(--text-muted)]">
                   {user.name}
                 </span>
                 <button
                   type="button"
-                  onClick={signOutUser}
+                  onClick={() => signOutMutation.mutate()}
                   className="btn-ghost rounded-lg px-3.5 py-2 text-sm font-semibold"
                 >
                   Sign Out
@@ -132,15 +132,26 @@ export function SiteHeader() {
           {/* Mobile / Tablet Single-Row Icon Controls */}
           <div className="flex items-center gap-2 md:hidden">
             {user ? (
-              <button
-                type="button"
-                onClick={signOutUser}
-                aria-label={`Sign out (${user.name})`}
-                title={`Signed in as ${user.name} — tap to sign out`}
-                className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--surface-peach)] text-xs font-bold text-[var(--text-primary)]"
-              >
-                {user.name.slice(0, 1).toUpperCase()}
-              </button>
+              <>
+                <span
+                  title="Available AI generation credits"
+                  className="inline-flex items-center gap-1 rounded-full bg-[var(--surface-peach)] px-2.5 py-1 text-xs font-bold text-[var(--text-primary)]"
+                >
+                  <span aria-hidden="true" className="text-[var(--brand-amber)]">
+                    ✦
+                  </span>
+                  <span>{user.credits}</span>
+                </span>
+                <button
+                  type="button"
+                  onClick={() => signOutMutation.mutate()}
+                  aria-label={`Sign out (${user.name})`}
+                  title={`Signed in as ${user.name} — tap to sign out`}
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[var(--surface-inset)] text-xs font-bold text-[var(--text-primary)]"
+                >
+                  {user.name.slice(0, 1).toUpperCase()}
+                </button>
+              </>
             ) : (
               <button
                 type="button"

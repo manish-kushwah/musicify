@@ -1,5 +1,6 @@
 "use client";
 
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useRouter } from "next/navigation";
 import {
   useCallback,
@@ -17,9 +18,14 @@ import {
   speakLyricLine,
   stopLyricSpeech,
 } from "@/lib/audio-engine";
-import { generateRandomTrackId } from "@/lib/auth";
+import {
+  generateRandomTrackId,
+  useAuthUser,
+  useUpdateCredits,
+} from "@/lib/auth";
 import {
   analyzeLyrics,
+  CREDIT_COSTS,
   type GenerateSongResponse,
   type GenerationMode,
 } from "@/lib/lyrics-engine";
@@ -41,6 +47,7 @@ import {
   type SongProject,
   type TrackChannel,
 } from "@/lib/music-theory";
+import { AuthModal } from "./AuthModal";
 import { ConfirmDialog } from "./ConfirmDialog";
 import { SiteHeader } from "./SiteHeader";
 import { VisualizerCanvas } from "./VisualizerCanvas";
@@ -128,11 +135,27 @@ const MIX_CHANNELS: Array<{ id: TrackChannel; label: string; color: string }> = 
 
 const CHORD_CARD_COLORS = ["#4DADF7", "#7752BE", "#F03E3D", "#20C997"];
 
-const AI_MODES: Array<{ id: GenerationMode; label: string }> = [
-  { id: "full", label: "Generate Full Song" },
-  { id: "verse", label: "+ Add Verse" },
-  { id: "chorus", label: "Rewrite Chorus" },
-  { id: "polish", label: "Polish Lines" },
+interface SavedGenerationItem {
+  id: string;
+  track_id: string;
+  kind: "lyrics" | "prompt";
+  title: string | null;
+  prompt: string;
+  lyrics: string | null;
+  genre: string;
+  mood: string;
+  musical_key: string;
+  bpm: number;
+  credits_used: number;
+  created_at: string;
+}
+
+const AI_MODES: Array<{ id: GenerationMode; label: string; cost: number }> = [
+  { id: "full", label: "Generate Full Song", cost: CREDIT_COSTS.lyrics },
+  { id: "prompt", label: "Generate Music Prompt", cost: CREDIT_COSTS.prompt },
+  { id: "verse", label: "+ Add Verse", cost: CREDIT_COSTS.lyrics },
+  { id: "chorus", label: "Rewrite Chorus", cost: CREDIT_COSTS.lyrics },
+  { id: "polish", label: "Polish Lines", cost: CREDIT_COSTS.lyrics },
 ];
 
 function createBlankSong(customId?: string): SongProject {
@@ -182,6 +205,9 @@ function rangeProgressStyle(
 
 export function MusicifyStudio({ trackId }: { trackId?: string }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
+  const { data: user } = useAuthUser();
+  const updateCredits = useUpdateCredits();
   const songs = useSyncExternalStore(
     subscribeSongsStore,
     getClientSongsSnapshot,
@@ -208,14 +234,12 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
   const [currentBar, setCurrentBar] = useState<number>(0);
   const [masterVolume, setMasterVolume] = useState<number>(82);
 
-  const [isGenerating, setIsGenerating] = useState(false);
-  const [isExportingWav, setIsExportingWav] = useState(false);
-  const [openaiConfigured, setOpenaiConfigured] = useState<boolean | null>(null);
   const [statusMessage, setStatusMessage] = useState<{
     kind: "info" | "success" | "error";
     text: string;
   } | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
+  const [authPromptOpen, setAuthPromptOpen] = useState(false);
 
   const engineRef = useRef<MusicifyAudioEngine | null>(null);
   const lyricsTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -255,18 +279,39 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
     [activeSong.key],
   );
 
-  useEffect(() => {
-    fetch("/api/generate")
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data: { openaiConfigured?: boolean } | null) => {
-        if (data && typeof data.openaiConfigured === "boolean") {
-          setOpenaiConfigured(data.openaiConfigured);
-        }
-      })
-      .catch(() => {
-        setOpenaiConfigured(false);
-      });
-  }, []);
+  const { data: llmStatus } = useQuery({
+    queryKey: ["llm-status"],
+    queryFn: async () => {
+      const res = await fetch("/api/generate");
+      if (!res.ok) return { openaiConfigured: false };
+      return (await res.json()) as { openaiConfigured?: boolean };
+    },
+    staleTime: 5 * 60 * 1000,
+  });
+  const openaiConfigured = llmStatus?.openaiConfigured ?? null;
+
+  const { data: generationsData } = useQuery({
+    queryKey: ["generations", user?.id],
+    enabled: Boolean(user),
+    queryFn: async () => {
+      const res = await fetch("/api/generations");
+      if (!res.ok) {
+        return { credits: null as number | null, generations: [] as SavedGenerationItem[] };
+      }
+      const data = (await res.json()) as {
+        credits?: number | null;
+        generations?: SavedGenerationItem[];
+      };
+      if (typeof data.credits === "number") {
+        updateCredits(data.credits);
+      }
+      return {
+        credits: data.credits ?? null,
+        generations: Array.isArray(data.generations) ? data.generations : [],
+      };
+    },
+  });
+  const savedGenerations = generationsData?.generations ?? [];
 
   useEffect(() => {
     const engine = new MusicifyAudioEngine();
@@ -343,10 +388,8 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
     setCurrentBar(0);
   };
 
-  const handleGenerateAI = async (mode: GenerationMode) => {
-    setIsGenerating(true);
-    setStatusMessage(null);
-    try {
+  const generateMutation = useMutation({
+    mutationFn: async (mode: GenerationMode) => {
       const response = await fetch("/api/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -358,39 +401,96 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
           bpm: activeSong.bpm,
           mode,
           currentLyrics: activeSong.lyrics,
+          trackId: activeSong.id,
         }),
       });
 
-      if (!response.ok) {
-        throw new Error("Generation request failed");
+      const payload = (await response.json()) as GenerateSongResponse & {
+        error?: string;
+        creditsRemaining?: number;
+      };
+
+      if (typeof payload.creditsRemaining === "number") {
+        updateCredits(payload.creditsRemaining);
       }
 
-      const data = (await response.json()) as GenerateSongResponse;
-      updateActiveSong((song) => ({
-        ...song,
-        title: mode === "full" ? data.title : song.title,
-        lyrics: data.lyrics,
-        chords: mode === "full" ? data.chords : song.chords,
-        bpm: mode === "full" ? data.bpm : song.bpm,
-        melodySteps: mode === "full" ? data.melodySteps : song.melodySteps,
-        drumPattern: mode === "full" ? data.drumPattern : song.drumPattern,
-      }));
+      if (!response.ok) {
+        throw new Error(
+          payload.error || "AI generation failed. Your credits were not deducted.",
+        );
+      }
+
+      return { mode, payload };
+    },
+    onSuccess: ({ mode, payload }) => {
+      if (mode === "prompt") {
+        updateActiveSong((song) => ({
+          ...song,
+          title: payload.title || song.title,
+          prompt: payload.prompt,
+          chords: payload.chords,
+          bpm: payload.bpm,
+          melodySteps: payload.melodySteps,
+          drumPattern: payload.drumPattern,
+        }));
+      } else {
+        updateActiveSong((song) => ({
+          ...song,
+          title: mode === "full" ? payload.title : song.title,
+          lyrics: payload.lyrics,
+          chords: mode === "full" ? payload.chords : song.chords,
+          bpm: mode === "full" ? payload.bpm : song.bpm,
+          melodySteps: mode === "full" ? payload.melodySteps : song.melodySteps,
+          drumPattern: mode === "full" ? payload.drumPattern : song.drumPattern,
+        }));
+      }
+
+      void queryClient.invalidateQueries({ queryKey: ["generations"] });
 
       setStatusMessage({
         kind: "success",
         text:
-          data.source === "openai"
-            ? "Generated with Groq AI and synced to the beat studio."
-            : "Generated with Built-in Studio AI. Add GROQ_API_KEY in .env.local to use Groq AI.",
+          mode === "prompt"
+            ? `Music prompt generated (-2 credits · ${payload.creditsRemaining ?? user?.credits ?? 0} left).`
+            : `Lyrics generated & saved (-5 credits · ${payload.creditsRemaining ?? user?.credits ?? 0} left).`,
       });
-    } catch {
+    },
+    onError: (err) => {
       setStatusMessage({
         kind: "error",
-        text: "Could not generate lyrics right now. Please try again.",
+        text:
+          err instanceof Error
+            ? err.message
+            : "AI generation failed. Your credits were not deducted.",
       });
-    } finally {
-      setIsGenerating(false);
+    },
+  });
+
+  const isGenerating = generateMutation.isPending;
+
+  const handleGenerateAI = (mode: GenerationMode) => {
+    if (!user) {
+      setAuthPromptOpen(true);
+      setStatusMessage({
+        kind: "info",
+        text: "Sign in or sign up (10 free credits) to generate with AI.",
+      });
+      return;
     }
+
+    const requiredCredits =
+      mode === "prompt" ? CREDIT_COSTS.prompt : CREDIT_COSTS.lyrics;
+
+    if (user.credits < requiredCredits) {
+      setStatusMessage({
+        kind: "error",
+        text: `Not enough credits. This action costs ${requiredCredits} credits, and you have ${user.credits}.`,
+      });
+      return;
+    }
+
+    setStatusMessage(null);
+    generateMutation.mutate(mode);
   };
 
   const handleComposeBeat = () => {
@@ -508,25 +608,32 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
     );
   };
 
-  const handleExportWav = async () => {
-    setIsExportingWav(true);
-    try {
+  const exportWavMutation = useMutation({
+    mutationFn: async () => {
       const wavBlob = await renderSongToWavBlob(activeSong, 4);
       const slug =
         activeSong.title.toLowerCase().replace(/[^a-z0-9]+/g, "-") || "musicify";
       downloadBlob(wavBlob, `${slug}.wav`);
+      return slug;
+    },
+    onSuccess: (slug) => {
       setStatusMessage({
         kind: "success",
         text: `Exported 4-bar mix as ${slug}.wav.`,
       });
-    } catch {
+    },
+    onError: () => {
       setStatusMessage({
         kind: "error",
         text: "WAV export failed in this browser context.",
       });
-    } finally {
-      setIsExportingWav(false);
-    }
+    },
+  });
+
+  const isExportingWav = exportWavMutation.isPending;
+
+  const handleExportWav = () => {
+    exportWavMutation.mutate();
   };
 
   return (
@@ -574,6 +681,23 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
           </div>
 
           <div className="flex flex-wrap items-center gap-2.5">
+            {user ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-panel)] px-3.5 py-1.5 text-xs font-bold text-[var(--text-primary)] shadow-xs">
+                <span aria-hidden="true" className="text-[var(--brand-amber)]">
+                  ✦
+                </span>
+                <span>{user.credits} credits</span>
+              </span>
+            ) : (
+              <button
+                type="button"
+                onClick={() => setAuthPromptOpen(true)}
+                className="inline-flex items-center gap-1.5 rounded-full bg-[var(--surface-panel)] px-3.5 py-1.5 text-xs font-semibold text-[var(--brand-amber)] shadow-xs transition hover:bg-[var(--surface-hover)]"
+              >
+                Sign in · 10 free credits
+              </button>
+            )}
+
             <span className="inline-flex items-center gap-2 rounded-full bg-[var(--surface-panel)] px-3.5 py-1.5 text-xs font-semibold text-[var(--text-muted)] shadow-xs">
               <span
                 aria-hidden="true"
@@ -582,7 +706,7 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
                   background: openaiConfigured ? "#20C997" : "#FAB005",
                 }}
               />
-              {openaiConfigured ? "Groq AI Ready" : "Built-in Studio AI"}
+              {openaiConfigured ? "Groq AI Ready" : "AI Provider Needed"}
             </span>
 
             <button
@@ -722,21 +846,26 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
 
           <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
             <div className="flex flex-wrap items-center gap-2">
-              {AI_MODES.map((mode, idx) => (
-                <button
-                  key={mode.id}
-                  type="button"
-                  disabled={isGenerating}
-                  onClick={() => handleGenerateAI(mode.id)}
-                  className={
-                    idx === 0
-                      ? "btn-amber rounded-xl px-5 py-2.5 text-sm font-bold disabled:opacity-60"
-                      : "rounded-xl bg-[var(--surface-inset)] px-4 py-2.5 text-sm font-semibold transition hover:bg-[var(--surface-hover)] disabled:opacity-60"
-                  }
-                >
-                  {isGenerating && idx === 0 ? "Composing..." : mode.label}
-                </button>
-              ))}
+              {AI_MODES.map((mode, idx) => {
+                const lackingCredits = Boolean(user && user.credits < mode.cost);
+                return (
+                  <button
+                    key={mode.id}
+                    type="button"
+                    disabled={isGenerating || lackingCredits}
+                    onClick={() => handleGenerateAI(mode.id)}
+                    className={
+                      idx === 0
+                        ? "btn-amber rounded-xl px-5 py-2.5 text-sm font-bold disabled:opacity-50"
+                        : "rounded-xl bg-[var(--surface-inset)] px-4 py-2.5 text-sm font-semibold transition hover:bg-[var(--surface-hover)] disabled:opacity-50"
+                    }
+                  >
+                    {isGenerating && idx === 0
+                      ? "Composing..."
+                      : `${mode.label} · ${mode.cost} cr`}
+                  </button>
+                );
+              })}
             </div>
 
             {statusMessage && (
@@ -1141,7 +1270,64 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
             </div>
           </section>
         </div>
+
+        {/* Saved AI Generations from Supabase */}
+        {user && savedGenerations.length > 0 && (
+          <section className="soft-card rounded-3xl p-5 sm:p-6">
+            <div className="mb-3 flex items-center justify-between">
+              <h2 className="font-display text-lg font-bold tracking-tight">
+                Saved Prompts &amp; Lyrics
+              </h2>
+              <span className="text-xs font-medium text-[var(--text-muted)]">
+                Synced with Supabase
+              </span>
+            </div>
+            <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3">
+              {savedGenerations.map((item) => (
+                <button
+                  key={item.id}
+                  type="button"
+                  onClick={() => {
+                    updateActiveSong((s) => ({
+                      ...s,
+                      title: item.title || s.title,
+                      prompt: item.prompt || s.prompt,
+                      lyrics: item.lyrics ?? s.lyrics,
+                    }));
+                    setStatusMessage({
+                      kind: "info",
+                      text: `Loaded "${item.title || item.kind}" from your Supabase history.`,
+                    });
+                  }}
+                  className="rounded-2xl bg-[var(--surface-inset)] p-4 text-left transition hover:bg-[var(--surface-hover)]"
+                >
+                  <div className="flex items-center justify-between gap-2 text-[11px] font-semibold text-[var(--text-muted)]">
+                    <span className="uppercase">
+                      {item.kind === "prompt" ? "Music Prompt" : "Lyrics"} ·{" "}
+                      {item.credits_used} cr
+                    </span>
+                    <span>
+                      {item.genre} · {item.bpm} BPM
+                    </span>
+                  </div>
+                  <p className="font-display mt-1.5 truncate text-sm font-bold text-[var(--text-primary)]">
+                    {item.title || "Untitled Track"}
+                  </p>
+                  <p className="mt-1 line-clamp-2 text-xs text-[var(--text-muted)]">
+                    {item.lyrics || item.prompt}
+                  </p>
+                </button>
+              ))}
+            </div>
+          </section>
+        )}
       </main>
+
+      <AuthModal
+        open={authPromptOpen}
+        initialMode="signup"
+        onClose={() => setAuthPromptOpen(false)}
+      />
 
       <ConfirmDialog
         open={deleteDialogOpen}

@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getLLMConfig, type LLMProviderConfig } from "@/lib/env";
 import {
-  generateStudioSong,
+  CREDIT_COSTS,
   type GenerateSongRequest,
   type GenerateSongResponse,
 } from "@/lib/lyrics-engine";
@@ -16,6 +16,7 @@ import {
   type Mood,
   type MusicalKey,
 } from "@/lib/music-theory";
+import { createSupabaseServerClient } from "@/lib/supabase/server";
 
 function isValidOption<T extends string>(val: unknown, list: readonly T[]): val is T {
   return typeof val === "string" && (list as readonly string[]).includes(val);
@@ -31,6 +32,7 @@ function sanitizeRequest(raw: Record<string, unknown>): GenerateSongRequest {
     raw.mode === "verse" ||
     raw.mode === "chorus" ||
     raw.mode === "polish" ||
+    raw.mode === "prompt" ||
     raw.mode === "full"
       ? raw.mode
       : "full";
@@ -44,6 +46,10 @@ function sanitizeRequest(raw: Record<string, unknown>): GenerateSongRequest {
     mode,
     currentLyrics:
       typeof raw.currentLyrics === "string" ? raw.currentLyrics.slice(0, 6000) : "",
+    trackId:
+      typeof raw.trackId === "string" && raw.trackId.trim()
+        ? raw.trackId.trim().slice(0, 64)
+        : "track-default",
   };
 }
 
@@ -52,16 +58,25 @@ async function generateWithLLM(
   config: LLMProviderConfig,
 ): Promise<GenerateSongResponse | null> {
   const allowedChords = getChordPoolForKey(req.key).join(", ");
-  const instruction = [
-    "You are Musicify, a songwriter and music producer.",
-    `Task mode: ${req.mode}.`,
-    `Genre: ${req.genre}, Mood: ${req.mood}, Key: ${req.key}, Target BPM: ${req.bpm}.`,
-    `Prompt: ${req.prompt || "Create an evocative original song."}`,
-    req.currentLyrics
-      ? `Existing lyrics:\n${req.currentLyrics}`
-      : "No existing lyrics yet.",
-    `Return strict JSON with keys: "title" (string, 2-5 words), "lyrics" (string with [Intro], [Verse 1], [Chorus], [Bridge], [Outro] tags), "chords" (array of 4 chord symbols chosen from: ${allowedChords}), and "bpm" (number between 65 and 165).`,
-  ].join("\n");
+  const isPromptMode = req.mode === "prompt";
+
+  const instruction = isPromptMode
+    ? [
+        "You are Musicify, a creative music producer.",
+        `Genre: ${req.genre}, Mood: ${req.mood}, Key: ${req.key}, Target BPM: ${req.bpm}.`,
+        `Seed idea (optional): ${req.prompt || "Surprise me with an evocative song concept."}`,
+        `Return strict JSON with keys: "prompt" (string, 1 vivid 12-22 word music & songwriting prompt), "title" (string, 2-4 words), "chords" (array of 4 chord symbols chosen from: ${allowedChords}), and "bpm" (number between 65 and 165).`,
+      ].join("\n")
+    : [
+        "You are Musicify, a songwriter and music producer.",
+        `Task mode: ${req.mode}.`,
+        `Genre: ${req.genre}, Mood: ${req.mood}, Key: ${req.key}, Target BPM: ${req.bpm}.`,
+        `Prompt: ${req.prompt || "Create an evocative original song."}`,
+        req.currentLyrics
+          ? `Existing lyrics:\n${req.currentLyrics}`
+          : "No existing lyrics yet.",
+        `Return strict JSON with keys: "title" (string, 2-5 words), "lyrics" (string with [Intro], [Verse 1], [Chorus], [Bridge], [Outro] tags), "chords" (array of 4 chord symbols chosen from: ${allowedChords}), and "bpm" (number between 65 and 165).`,
+      ].join("\n");
 
   const res = await fetch(config.endpoint, {
     method: "POST",
@@ -96,12 +111,17 @@ async function generateWithLLM(
 
   const parsed = JSON.parse(rawText) as Partial<{
     title: string;
+    prompt: string;
     lyrics: string;
     chords: string[];
     bpm: number;
   }>;
 
-  if (!parsed.lyrics || typeof parsed.lyrics !== "string") return null;
+  if (isPromptMode) {
+    if (!parsed.prompt || typeof parsed.prompt !== "string") return null;
+  } else if (!parsed.lyrics || typeof parsed.lyrics !== "string") {
+    return null;
+  }
 
   const pool = getChordPoolForKey(req.key);
   const validChords =
@@ -114,16 +134,29 @@ async function generateWithLLM(
       ? Math.max(60, Math.min(180, Math.round(parsed.bpm)))
       : req.bpm;
 
+  const generatedPrompt =
+    typeof parsed.prompt === "string" && parsed.prompt.trim()
+      ? parsed.prompt.trim()
+      : req.prompt;
+  const generatedLyrics =
+    typeof parsed.lyrics === "string" ? parsed.lyrics.trim() : req.currentLyrics ?? "";
+
   return {
     title:
       typeof parsed.title === "string" && parsed.title.trim()
         ? parsed.title.trim()
         : "Untitled AI Track",
-    lyrics: parsed.lyrics.trim(),
+    prompt: generatedPrompt,
+    lyrics: generatedLyrics,
     chords: validChords,
     bpm,
     key: req.key,
-    melodySteps: generateMelodySteps(req.key, req.mood, req.genre, parsed.lyrics.length),
+    melodySteps: generateMelodySteps(
+      req.key,
+      req.mood,
+      req.genre,
+      (generatedLyrics || generatedPrompt).length,
+    ),
     drumPattern: getDefaultDrums(req.genre),
     source: "openai",
   };
@@ -143,19 +176,127 @@ export async function POST(request: Request) {
     return NextResponse.json({ error: "Invalid JSON payload" }, { status: 400 });
   }
 
-  const sanitized = sanitizeRequest(body);
-  const config = getLLMConfig();
-
-  if (config) {
-    try {
-      const llmResult = await generateWithLLM(sanitized, config);
-      if (llmResult) {
-        return NextResponse.json(llmResult);
-      }
-    } catch {
-      // Fall back to deterministic studio songwriter if LLM call fails
-    }
+  const supabase = await createSupabaseServerClient();
+  if (!supabase) {
+    return NextResponse.json(
+      { error: "Supabase is not configured on the server." },
+      { status: 503 },
+    );
   }
 
-  return NextResponse.json(generateStudioSong(sanitized));
+  const {
+    data: { user },
+    error: authError,
+  } = await supabase.auth.getUser();
+
+  if (authError || !user) {
+    return NextResponse.json(
+      { error: "Please sign in to generate AI lyrics or music prompts." },
+      { status: 401 },
+    );
+  }
+
+  const sanitized = sanitizeRequest(body);
+  const kind = sanitized.mode === "prompt" ? "prompt" : "lyrics";
+  const cost = kind === "prompt" ? CREDIT_COSTS.prompt : CREDIT_COSTS.lyrics;
+
+  // Read current credit balance
+  const { data: profile, error: profileError } = await supabase
+    .from("profiles")
+    .select("credits")
+    .eq("id", user.id)
+    .maybeSingle();
+
+  if (profileError) {
+    return NextResponse.json(
+      { error: "Could not verify your credit balance." },
+      { status: 500 },
+    );
+  }
+
+  const currentCredits = typeof profile?.credits === "number" ? profile.credits : 0;
+
+  if (currentCredits < cost) {
+    return NextResponse.json(
+      {
+        error: `Insufficient credits. This action costs ${cost} credits, and you have ${currentCredits}.`,
+        code: "INSUFFICIENT_CREDITS",
+        creditsRemaining: currentCredits,
+      },
+      { status: 402 },
+    );
+  }
+
+  const config = getLLMConfig();
+  if (!config) {
+    return NextResponse.json(
+      {
+        error: "AI provider is not configured. Your credits were not deducted.",
+        creditsRemaining: currentCredits,
+      },
+      { status: 503 },
+    );
+  }
+
+  // Run AI generation BEFORE deducting credits so failed requests never consume credits
+  let llmResult: GenerateSongResponse | null = null;
+  try {
+    llmResult = await generateWithLLM(sanitized, config);
+  } catch {
+    llmResult = null;
+  }
+
+  if (!llmResult) {
+    return NextResponse.json(
+      {
+        error: "AI generation failed. Your credits were not deducted.",
+        creditsRemaining: currentCredits,
+      },
+      { status: 502 },
+    );
+  }
+
+  // Deduct credits atomically only after successful generation
+  const { data: updatedCredits, error: deductError } = await supabase.rpc(
+    "deduct_user_credits",
+    {
+      p_user_id: user.id,
+      p_amount: cost,
+    },
+  );
+
+  if (
+    deductError ||
+    typeof updatedCredits !== "number" ||
+    updatedCredits < 0
+  ) {
+    return NextResponse.json(
+      {
+        error: "Could not deduct credits (insufficient balance).",
+        creditsRemaining: currentCredits,
+      },
+      { status: 402 },
+    );
+  }
+
+  // Store generated lyrics and/or prompt in Supabase
+  await supabase.from("generations").insert({
+    user_id: user.id,
+    track_id: sanitized.trackId ?? "track-default",
+    kind,
+    title: llmResult.title,
+    prompt: llmResult.prompt,
+    lyrics: kind === "lyrics" ? llmResult.lyrics : null,
+    genre: sanitized.genre,
+    mood: sanitized.mood,
+    musical_key: sanitized.key,
+    bpm: llmResult.bpm,
+    credits_used: cost,
+  });
+
+  return NextResponse.json({
+    ...llmResult,
+    creditsRemaining: updatedCredits,
+    creditsUsed: cost,
+  });
 }
