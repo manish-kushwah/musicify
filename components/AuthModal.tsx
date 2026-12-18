@@ -1,7 +1,8 @@
 "use client";
 
+import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
-import { signInUser, signUpUser } from "@/lib/auth";
+import { AUTH_QUERY_KEY, signInUser, signUpUser } from "@/lib/auth";
 
 export type AuthMode = "signin" | "signup";
 
@@ -12,6 +13,7 @@ interface AuthModalProps {
 }
 
 export function AuthModal({ open, initialMode, onClose }: AuthModalProps) {
+  const queryClient = useQueryClient();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const titleId = useId();
   const [modeOverride, setModeOverride] = useState<AuthMode | null>(null);
@@ -20,10 +22,40 @@ export function AuthModal({ open, initialMode, onClose }: AuthModalProps) {
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const [infoMessage, setInfoMessage] = useState<string | null>(null);
+
+  const authMutation = useMutation({
+    mutationFn: async () =>
+      mode === "signup"
+        ? signUpUser(name, email, password)
+        : signInUser(email, password),
+    onSuccess: (result) => {
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+
+      if ("message" in result && typeof result.message === "string") {
+        setInfoMessage(result.message);
+        return;
+      }
+
+      queryClient.setQueryData(AUTH_QUERY_KEY, result.user);
+      void queryClient.invalidateQueries({ queryKey: ["generations"] });
+      setName("");
+      setEmail("");
+      setPassword("");
+      handleClose();
+    },
+    onError: () => {
+      setError("Authentication failed. Please try again.");
+    },
+  });
 
   const handleClose = () => {
     setModeOverride(null);
     setError(null);
+    setInfoMessage(null);
     onClose();
   };
 
@@ -40,21 +72,8 @@ export function AuthModal({ open, initialMode, onClose }: AuthModalProps) {
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-
-    const result =
-      mode === "signup"
-        ? signUpUser(name, email, password)
-        : signInUser(email, password);
-
-    if (!result.ok) {
-      setError(result.error);
-      return;
-    }
-
-    setName("");
-    setEmail("");
-    setPassword("");
-    handleClose();
+    setInfoMessage(null);
+    authMutation.mutate();
   };
 
   return (
@@ -85,8 +104,8 @@ export function AuthModal({ open, initialMode, onClose }: AuthModalProps) {
 
       <p className="mt-1 text-sm text-[var(--text-muted)]">
         {mode === "signup"
-          ? "Save your tracks and compose across sessions."
-          : "Sign in to continue your Musicify tracks."}
+          ? "Start with 10 free credits to generate lyrics and music prompts."
+          : "Sign in to access your credits and saved generations."}
       </p>
 
       <form onSubmit={handleSubmit} className="mt-5 space-y-3.5">
@@ -141,11 +160,11 @@ export function AuthModal({ open, initialMode, onClose }: AuthModalProps) {
             id="auth-password"
             type="password"
             required
-            minLength={4}
+            minLength={6}
             autoComplete={mode === "signup" ? "new-password" : "current-password"}
             value={password}
             onChange={(e) => setPassword(e.target.value)}
-            placeholder="••••••••"
+            placeholder="6+ characters"
             className="soft-input w-full rounded-xl px-3.5 py-2.5 text-sm"
           />
         </div>
@@ -156,11 +175,24 @@ export function AuthModal({ open, initialMode, onClose }: AuthModalProps) {
           </p>
         )}
 
+        {infoMessage && (
+          <p role="status" className="rounded-xl bg-[var(--surface-peach)] p-3 text-xs font-medium text-[var(--text-primary)]">
+            {infoMessage}
+          </p>
+        )}
+
         <button
           type="submit"
-          className="btn-amber w-full rounded-lg py-2.5 text-sm font-semibold"
+          disabled={authMutation.isPending}
+          className="btn-amber w-full rounded-lg py-2.5 text-sm font-semibold disabled:opacity-60"
         >
-          {mode === "signup" ? "Sign Up" : "Sign In"}
+          {authMutation.isPending
+            ? mode === "signup"
+              ? "Creating account..."
+              : "Signing in..."
+            : mode === "signup"
+              ? "Sign Up · Get 10 Credits"
+              : "Sign In"}
         </button>
       </form>
 
@@ -173,6 +205,7 @@ export function AuthModal({ open, initialMode, onClose }: AuthModalProps) {
               onClick={() => {
                 setModeOverride("signin");
                 setError(null);
+                setInfoMessage(null);
               }}
               className="font-semibold text-[var(--brand-amber)] hover:underline"
             >
@@ -187,6 +220,7 @@ export function AuthModal({ open, initialMode, onClose }: AuthModalProps) {
               onClick={() => {
                 setModeOverride("signup");
                 setError(null);
+                setInfoMessage(null);
               }}
               className="font-semibold text-[var(--brand-amber)] hover:underline"
             >

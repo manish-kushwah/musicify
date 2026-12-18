@@ -9,7 +9,12 @@ import {
   type MusicalKey,
 } from "./music-theory";
 
-export type GenerationMode = "full" | "verse" | "chorus" | "polish";
+export type GenerationMode = "full" | "verse" | "chorus" | "polish" | "prompt";
+
+export const CREDIT_COSTS = {
+  lyrics: 5,
+  prompt: 2,
+} as const;
 
 export interface GenerateSongRequest {
   prompt: string;
@@ -19,10 +24,12 @@ export interface GenerateSongRequest {
   bpm: number;
   mode: GenerationMode;
   currentLyrics?: string;
+  trackId?: string;
 }
 
 export interface GenerateSongResponse {
   title: string;
+  prompt: string;
   lyrics: string;
   chords: string[];
   bpm: number;
@@ -30,6 +37,8 @@ export interface GenerateSongResponse {
   melodySteps: (number | null)[];
   drumPattern: DrumPattern;
   source: "openai" | "studio";
+  creditsRemaining?: number;
+  creditsUsed?: number;
 }
 
 export interface LyricStats {
@@ -174,6 +183,7 @@ One last ${topicB} hanging in the afterglow`;
 
   return {
     title,
+    prompt: req.prompt,
     lyrics,
     chords: generateChordsForContext(req.key, req.mood),
     bpm,

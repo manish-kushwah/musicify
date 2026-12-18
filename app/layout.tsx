@@ -6,6 +6,7 @@ import {
   Space_Grotesk,
 } from "next/font/google";
 import Script from "next/script";
+import { QueryProvider } from "@/components/QueryProvider";
 import "./globals.css";
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -60,7 +61,7 @@ export default function RootLayout({ children }: LayoutProps<"/">) {
         <Script id="color-scheme-init" strategy="beforeInteractive">
           {COLOR_SCHEME_INIT_SCRIPT}
         </Script>
-        {children}
+        <QueryProvider>{children}</QueryProvider>
       </body>
     </html>
   );
