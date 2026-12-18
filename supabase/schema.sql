@@ -111,3 +111,9 @@ begin
   return v_new_credits;
 end;
 $$;
+
+-- 5. Grant schema, table, and function privileges to authenticated users
+grant usage on schema public to authenticated;
+grant select, update on public.profiles to authenticated;
+grant select, insert on public.generations to authenticated;
+grant execute on function public.deduct_user_credits(uuid, integer) to authenticated;

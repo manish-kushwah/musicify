@@ -2,6 +2,12 @@ import { NextResponse } from "next/server";
 import { getLLMConfig, type LLMProviderConfig } from "@/lib/env";
 import {
   CREDIT_COSTS,
+  LYRIC_GENRES,
+  LYRIC_LANGUAGES,
+  LYRIC_MOODS,
+  PROMPT_INSTRUMENTS,
+  PROMPT_TEMPOS,
+  PROMPT_VOCAL_STYLES,
   type GenerateSongRequest,
   type GenerateSongResponse,
 } from "@/lib/lyrics-engine";
@@ -37,6 +43,12 @@ function sanitizeRequest(raw: Record<string, unknown>): GenerateSongRequest {
       ? raw.mode
       : "full";
 
+  const instruments = Array.isArray(raw.instruments)
+    ? raw.instruments
+        .filter((i): i is string => isValidOption(i, PROMPT_INSTRUMENTS))
+        .slice(0, 6)
+    : [];
+
   return {
     prompt: typeof raw.prompt === "string" ? raw.prompt.slice(0, 500) : "",
     genre,
@@ -50,6 +62,22 @@ function sanitizeRequest(raw: Record<string, unknown>): GenerateSongRequest {
       typeof raw.trackId === "string" && raw.trackId.trim()
         ? raw.trackId.trim().slice(0, 64)
         : "track-default",
+    displayGenre: isValidOption(raw.displayGenre, LYRIC_GENRES)
+      ? raw.displayGenre
+      : genre,
+    displayMood: isValidOption(raw.displayMood, LYRIC_MOODS)
+      ? raw.displayMood
+      : mood,
+    language: isValidOption(raw.language, LYRIC_LANGUAGES)
+      ? raw.language
+      : "English",
+    instruments,
+    vocalStyle: isValidOption(raw.vocalStyle, PROMPT_VOCAL_STYLES)
+      ? raw.vocalStyle
+      : PROMPT_VOCAL_STYLES[0],
+    tempoEnergy: isValidOption(raw.tempoEnergy, PROMPT_TEMPOS)
+      ? raw.tempoEnergy
+      : PROMPT_TEMPOS[1],
   };
 }
 
@@ -59,19 +87,27 @@ async function generateWithLLM(
 ): Promise<GenerateSongResponse | null> {
   const allowedChords = getChordPoolForKey(req.key).join(", ");
   const isPromptMode = req.mode === "prompt";
+  const targetGenre = req.displayGenre || req.genre;
+  const targetMood = req.displayMood || req.mood;
 
   const instruction = isPromptMode
     ? [
-        "You are Musicify, a creative music producer.",
-        `Genre: ${req.genre}, Mood: ${req.mood}, Key: ${req.key}, Target BPM: ${req.bpm}.`,
-        `Seed idea (optional): ${req.prompt || "Surprise me with an evocative song concept."}`,
-        `Return strict JSON with keys: "prompt" (string, 1 vivid 12-22 word music & songwriting prompt), "title" (string, 2-4 words), "chords" (array of 4 chord symbols chosen from: ${allowedChords}), and "bpm" (number between 65 and 165).`,
+        "You are Musicify, an expert AI music prompt engineer and producer.",
+        `Music Idea: ${req.prompt || "Create an evocative original track concept."}`,
+        `Genre: ${targetGenre}`,
+        `Mood: ${targetMood}`,
+        `Instruments: ${req.instruments && req.instruments.length > 0 ? req.instruments.join(", ") : "Synthesizer, Live Drums, Bass"}`,
+        `Vocal Style: ${req.vocalStyle || "Warm Pop Vocals"}`,
+        `Tempo / Energy: ${req.tempoEnergy || `${req.bpm} BPM`}`,
+        `Musical Key: ${req.key}`,
+        `Return strict JSON with keys: "prompt" (string, a rich 35-55 word detailed music-generation prompt ready to paste into an AI music generator like Suno or Udio, describing instrumentation, vocal texture, groove, mix atmosphere, and dynamics), "title" (string, 2-4 words), "chords" (array of 4 chord symbols chosen from: ${allowedChords}), and "bpm" (number between 65 and 165).`,
       ].join("\n")
     : [
         "You are Musicify, a songwriter and music producer.",
         `Task mode: ${req.mode}.`,
-        `Genre: ${req.genre}, Mood: ${req.mood}, Key: ${req.key}, Target BPM: ${req.bpm}.`,
-        `Prompt: ${req.prompt || "Create an evocative original song."}`,
+        `Language: ${req.language || "English"}. Write all lyrics in ${req.language || "English"} (keep section tags like [Intro], [Verse 1], [Chorus], [Bridge], [Outro] in English).`,
+        `Genre: ${targetGenre}, Mood: ${targetMood}, Key: ${req.key}, Target BPM: ${req.bpm}.`,
+        `Song Topic / Idea: ${req.prompt || "Create an evocative original song."}`,
         req.currentLyrics
           ? `Existing lyrics:\n${req.currentLyrics}`
           : "No existing lyrics yet.",
@@ -287,8 +323,8 @@ export async function POST(request: Request) {
     title: llmResult.title,
     prompt: llmResult.prompt,
     lyrics: kind === "lyrics" ? llmResult.lyrics : null,
-    genre: sanitized.genre,
-    mood: sanitized.mood,
+    genre: sanitized.displayGenre ?? sanitized.genre,
+    mood: sanitized.displayMood ?? sanitized.mood,
     musical_key: sanitized.key,
     bpm: llmResult.bpm,
     credits_used: cost,
