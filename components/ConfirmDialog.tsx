@@ -91,12 +91,12 @@ export function ConfirmDialog({
         dialogRef.current?.close("cancel");
       }}
       {...({ closedby: "any" } as Record<string, string>)}
-      className="soft-card m-auto w-[min(92vw,26rem)] rounded-3xl p-6 text-[var(--text-primary)] backdrop:bg-black/45 backdrop:backdrop-blur-xs"
+      className="soft-card m-auto w-[min(92vw,26rem)] rounded-3xl p-6 text-(--text-primary) backdrop:bg-black/45 backdrop:backdrop-blur-xs"
     >
       <h1 id={titleId} className="font-display text-xl font-bold tracking-tight">
         {title}
       </h1>
-      <p id={descId} className="mt-2 text-sm leading-6 text-[var(--text-muted)]">
+      <p id={descId} className="mt-2 text-sm leading-6 text-(--text-muted)">
         {description}
       </p>
       <form method="dialog" className="mt-6 flex justify-end gap-3">
@@ -111,7 +111,7 @@ export function ConfirmDialog({
         <button
           type="submit"
           value="confirm"
-          className="min-h-10 rounded-lg bg-[var(--danger)] px-5 py-2 text-sm font-semibold text-white transition hover:opacity-90"
+          className="min-h-10 rounded-lg bg-(--danger) px-5 py-2 text-sm font-semibold text-white transition hover:opacity-90"
         >
           {confirmLabel}
         </button>

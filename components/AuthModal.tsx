@@ -86,7 +86,7 @@ export function AuthModal({ open, initialMode, onClose }: AuthModalProps) {
         handleClose();
       }}
       {...({ closedby: "any" } as Record<string, string>)}
-      className="soft-card m-auto w-[min(92vw,25rem)] rounded-3xl p-6 text-[var(--text-primary)] backdrop:bg-black/40 backdrop:backdrop-blur-xs"
+      className="soft-card m-auto w-[min(92vw,25rem)] rounded-3xl p-6 text-(--text-primary) backdrop:bg-black/40 backdrop:backdrop-blur-xs"
     >
       <div className="flex items-center justify-between">
         <h1 id={titleId} className="font-display text-2xl font-bold tracking-tight">
@@ -96,13 +96,13 @@ export function AuthModal({ open, initialMode, onClose }: AuthModalProps) {
           type="button"
           onClick={handleClose}
           aria-label="Close dialog"
-          className="rounded-full px-2.5 py-1 text-sm font-semibold text-[var(--text-muted)] transition hover:bg-[var(--surface-subtle)]"
+          className="rounded-full px-2.5 py-1 text-sm font-semibold text-(--text-muted) transition hover:bg-(--surface-subtle)"
         >
           ✕
         </button>
       </div>
 
-      <p className="mt-1 text-sm text-[var(--text-muted)]">
+      <p className="mt-1 text-sm text-(--text-muted)">
         {mode === "signup"
           ? "Start with 10 free credits to generate lyrics and music prompts."
           : "Sign in to access your credits and saved generations."}
@@ -113,7 +113,7 @@ export function AuthModal({ open, initialMode, onClose }: AuthModalProps) {
           <div>
             <label
               htmlFor="auth-name"
-              className="mb-1 block text-xs font-semibold text-[var(--text-muted)]"
+              className="mb-1 block text-xs font-semibold text-(--text-muted)"
             >
               Your Name
             </label>
@@ -133,7 +133,7 @@ export function AuthModal({ open, initialMode, onClose }: AuthModalProps) {
         <div>
           <label
             htmlFor="auth-email"
-            className="mb-1 block text-xs font-semibold text-[var(--text-muted)]"
+            className="mb-1 block text-xs font-semibold text-(--text-muted)"
           >
             Email Address
           </label>
@@ -152,7 +152,7 @@ export function AuthModal({ open, initialMode, onClose }: AuthModalProps) {
         <div>
           <label
             htmlFor="auth-password"
-            className="mb-1 block text-xs font-semibold text-[var(--text-muted)]"
+            className="mb-1 block text-xs font-semibold text-(--text-muted)"
           >
             Password
           </label>
@@ -170,13 +170,13 @@ export function AuthModal({ open, initialMode, onClose }: AuthModalProps) {
         </div>
 
         {error && (
-          <p role="alert" className="text-xs font-medium text-[var(--danger-text)]">
+          <p role="alert" className="text-xs font-medium text-(--danger-text)">
             {error}
           </p>
         )}
 
         {infoMessage && (
-          <p role="status" className="rounded-xl bg-[var(--surface-peach)] p-3 text-xs font-medium text-[var(--text-primary)]">
+          <p role="status" className="rounded-xl bg-(--surface-peach) p-3 text-xs font-medium text-(--text-primary)">
             {infoMessage}
           </p>
         )}
@@ -196,7 +196,7 @@ export function AuthModal({ open, initialMode, onClose }: AuthModalProps) {
         </button>
       </form>
 
-      <div className="mt-4 text-center text-xs text-[var(--text-muted)]">
+      <div className="mt-4 text-center text-xs text-(--text-muted)">
         {mode === "signup" ? (
           <>
             Already have an account?{" "}
@@ -207,7 +207,7 @@ export function AuthModal({ open, initialMode, onClose }: AuthModalProps) {
                 setError(null);
                 setInfoMessage(null);
               }}
-              className="font-semibold text-[var(--brand-amber)] hover:underline"
+              className="font-semibold text-(--brand-amber) hover:underline"
             >
               Sign In
             </button>
@@ -222,7 +222,7 @@ export function AuthModal({ open, initialMode, onClose }: AuthModalProps) {
                 setError(null);
                 setInfoMessage(null);
               }}
-              className="font-semibold text-[var(--brand-amber)] hover:underline"
+              className="font-semibold text-(--brand-amber) hover:underline"
             >
               Sign Up
             </button>
