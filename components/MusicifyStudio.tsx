@@ -26,6 +26,12 @@ import {
 import {
   analyzeLyrics,
   CREDIT_COSTS,
+  LYRIC_GENRES,
+  LYRIC_LANGUAGES,
+  LYRIC_MOODS,
+  PROMPT_INSTRUMENTS,
+  PROMPT_TEMPOS,
+  PROMPT_VOCAL_STYLES,
   type GenerateSongResponse,
   type GenerationMode,
 } from "@/lib/lyrics-engine";
@@ -38,7 +44,6 @@ import {
   getDefaultBpm,
   getDefaultDrums,
   MOODS,
-  MUSICAL_KEYS,
   STARTER_SONGS,
   type DrumLane,
   type Genre,
@@ -150,13 +155,27 @@ interface SavedGenerationItem {
   created_at: string;
 }
 
-const AI_MODES: Array<{ id: GenerationMode; label: string; cost: number }> = [
-  { id: "full", label: "Generate Full Song", cost: CREDIT_COSTS.lyrics },
-  { id: "prompt", label: "Generate Music Prompt", cost: CREDIT_COSTS.prompt },
-  { id: "verse", label: "+ Add Verse", cost: CREDIT_COSTS.lyrics },
-  { id: "chorus", label: "Rewrite Chorus", cost: CREDIT_COSTS.lyrics },
-  { id: "polish", label: "Polish Lines", cost: CREDIT_COSTS.lyrics },
+const LYRIC_SUB_MODES: Array<{ id: GenerationMode; label: string }> = [
+  { id: "verse", label: "+ Add Verse" },
+  { id: "chorus", label: "Rewrite Chorus" },
+  { id: "polish", label: "Polish Lines" },
 ];
+
+function mapToStudioGenre(genre: string): Genre {
+  if ((GENRES as readonly string[]).includes(genre)) return genre as Genre;
+  if (genre === "Pop" || genre === "EDM") return "Indie Pop";
+  if (genre === "Rap" || genre === "R&B") return "Trap Beat";
+  if (genre === "Rock") return "Synthwave";
+  return "Indie Pop";
+}
+
+function mapToStudioMood(mood: string): Mood {
+  if ((MOODS as readonly string[]).includes(mood)) return mood as Mood;
+  if (mood === "Happy") return "Euphoric";
+  if (mood === "Sad") return "Melancholic";
+  if (mood === "Romantic") return "Intimate";
+  return "Euphoric";
+}
 
 function createBlankSong(customId?: string): SongProject {
   const genre: Genre = "Indie Pop";
@@ -240,6 +259,30 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
   } | null>(null);
   const [deleteDialogOpen, setDeleteDialogOpen] = useState(false);
   const [authPromptOpen, setAuthPromptOpen] = useState(false);
+
+  // Mobile/Tablet tab switcher (< lg); desktop shows both side by side
+  const [mobileGeneratorTab, setMobileGeneratorTab] = useState<"lyrics" | "prompt">("lyrics");
+
+  // Feature 1: Lyric Generator state
+  const [lyricTopic, setLyricTopic] = useState("");
+  const [lyricGenre, setLyricGenre] = useState<string>("Pop");
+  const [lyricMood, setLyricMood] = useState<string>("Happy");
+  const [lyricLanguage, setLyricLanguage] = useState<string>("English");
+
+  // Feature 2: Music Prompt Generator state
+  const [promptIdea, setPromptIdea] = useState("");
+  const [promptGenre, setPromptGenre] = useState<string>("Pop");
+  const [promptMood, setPromptMood] = useState<string>("Energetic");
+  const [promptInstruments, setPromptInstruments] = useState<string[]>([
+    "Synthesizer",
+    "Live Drums",
+  ]);
+  const [promptVocalStyle, setPromptVocalStyle] = useState<string>(
+    PROMPT_VOCAL_STYLES[0],
+  );
+  const [promptTempo, setPromptTempo] = useState<string>(PROMPT_TEMPOS[1]);
+  const [generatedMusicPrompt, setGeneratedMusicPrompt] = useState<string>("");
+  const [copiedPrompt, setCopiedPrompt] = useState(false);
 
   const engineRef = useRef<MusicifyAudioEngine | null>(null);
   const lyricsTextareaRef = useRef<HTMLTextAreaElement>(null);
@@ -390,18 +433,30 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
 
   const generateMutation = useMutation({
     mutationFn: async (mode: GenerationMode) => {
+      const isPromptMode = mode === "prompt";
+      const chosenGenre = isPromptMode ? promptGenre : lyricGenre;
+      const chosenMood = isPromptMode ? promptMood : lyricMood;
+      const studioGenre = mapToStudioGenre(chosenGenre);
+      const studioMood = mapToStudioMood(chosenMood);
+
       const response = await fetch("/api/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          prompt: activeSong.prompt,
-          genre: activeSong.genre,
-          mood: activeSong.mood,
+          prompt: isPromptMode ? promptIdea : lyricTopic,
+          genre: studioGenre,
+          mood: studioMood,
           key: activeSong.key,
           bpm: activeSong.bpm,
           mode,
           currentLyrics: activeSong.lyrics,
           trackId: activeSong.id,
+          displayGenre: chosenGenre,
+          displayMood: chosenMood,
+          language: lyricLanguage,
+          instruments: promptInstruments,
+          vocalStyle: promptVocalStyle,
+          tempoEnergy: promptTempo,
         }),
       });
 
@@ -420,14 +475,18 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
         );
       }
 
-      return { mode, payload };
+      return { mode, payload, studioGenre, studioMood };
     },
-    onSuccess: ({ mode, payload }) => {
+    onSuccess: ({ mode, payload, studioGenre, studioMood }) => {
       if (mode === "prompt") {
+        setGeneratedMusicPrompt(payload.prompt);
+        setCopiedPrompt(false);
         updateActiveSong((song) => ({
           ...song,
           title: payload.title || song.title,
           prompt: payload.prompt,
+          genre: studioGenre,
+          mood: studioMood,
           chords: payload.chords,
           bpm: payload.bpm,
           melodySteps: payload.melodySteps,
@@ -437,6 +496,8 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
         updateActiveSong((song) => ({
           ...song,
           title: mode === "full" ? payload.title : song.title,
+          genre: studioGenre,
+          mood: studioMood,
           lyrics: payload.lyrics,
           chords: mode === "full" ? payload.chords : song.chords,
           bpm: mode === "full" ? payload.bpm : song.bpm,
@@ -730,161 +791,398 @@ export function MusicifyStudio({ trackId }: { trackId?: string }) {
       </div>
 
       <main className="mx-auto flex max-w-7xl flex-col gap-6 px-5 py-6 sm:px-8">
-        {/* AI Song Generator */}
-        <section
-          aria-label="AI Song Generator"
-          className="soft-card rounded-3xl p-5 sm:p-6"
+        {/* Mobile / Tablet Tabs for the 2 Separate Generators */}
+        <div
+          role="tablist"
+          aria-label="AI Generators"
+          className="grid grid-cols-2 gap-2 rounded-2xl bg-[var(--surface-inset)] p-1.5 lg:hidden"
         >
-          <div className="grid gap-3.5 lg:grid-cols-[1.5fr_repeat(3,minmax(0,0.45fr))]">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileGeneratorTab === "lyrics"}
+            onClick={() => setMobileGeneratorTab("lyrics")}
+            className={`rounded-xl px-3 py-2.5 text-xs font-bold transition sm:text-sm ${
+              mobileGeneratorTab === "lyrics"
+                ? "bg-[var(--surface-panel)] text-[var(--text-primary)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            ♪ Lyric Generator · 5 cr
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={mobileGeneratorTab === "prompt"}
+            onClick={() => setMobileGeneratorTab("prompt")}
+            className={`rounded-xl px-3 py-2.5 text-xs font-bold transition sm:text-sm ${
+              mobileGeneratorTab === "prompt"
+                ? "bg-[var(--surface-panel)] text-[var(--text-primary)] shadow-xs"
+                : "text-[var(--text-muted)] hover:text-[var(--text-primary)]"
+            }`}
+          >
+            ✦ Music Prompt · 2 cr
+          </button>
+        </div>
+
+        {/* Status Banner */}
+        {statusMessage && (
+          <p
+            role="status"
+            className="inline-flex items-center gap-2 self-start rounded-full bg-[var(--surface-peach)] px-4 py-1.5 text-xs font-semibold text-[var(--text-primary)]"
+          >
+            <span aria-hidden="true">
+              {statusMessage.kind === "error"
+                ? "⚠"
+                : statusMessage.kind === "success"
+                  ? "✓"
+                  : "ℹ"}
+            </span>
+            <span>{statusMessage.text}</span>
+          </p>
+        )}
+
+        {/* Feature 1 (Lyric Generator) & Feature 2 (Music Prompt Generator) — Side by Side on Laptops */}
+        <div className="grid gap-6 lg:grid-cols-2">
+          {/* Feature 1: Lyric Generator */}
+          <section
+            aria-label="Lyric Generator"
+            className={`soft-card flex flex-col justify-between rounded-3xl p-5 sm:p-6 ${
+              mobileGeneratorTab === "lyrics" ? "block" : "hidden lg:flex"
+            }`}
+          >
             <div>
-              <label
-                htmlFor="song-prompt"
-                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
-              >
-                Song Concept / AI Prompt
-              </label>
-              <input
-                id="song-prompt"
-                type="text"
-                value={activeSong.prompt}
-                onChange={(e) =>
-                  updateActiveSong((s) => ({ ...s, prompt: e.target.value }))
-                }
-                placeholder="e.g. Driving past neon billboards after midnight rain..."
-                className="soft-input w-full rounded-xl px-4 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
-              />
-            </div>
-
-            <div>
-              <label
-                htmlFor="song-genre"
-                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
-              >
-                Genre
-              </label>
-              <select
-                id="song-genre"
-                value={activeSong.genre}
-                onChange={(e) => {
-                  const genre = e.target.value as Genre;
-                  updateActiveSong((s) => ({
-                    ...s,
-                    genre,
-                    bpm: getDefaultBpm(genre),
-                    drumPattern: getDefaultDrums(genre),
-                    melodySteps: generateMelodySteps(s.key, s.mood, genre, 2),
-                  }));
-                }}
-                className="soft-input w-full rounded-xl px-3.5 py-2.5 text-sm font-medium"
-              >
-                {GENRES.map((g) => (
-                  <option key={g} value={g}>
-                    {g}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label
-                htmlFor="song-mood"
-                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
-              >
-                Mood
-              </label>
-              <select
-                id="song-mood"
-                value={activeSong.mood}
-                onChange={(e) => {
-                  const mood = e.target.value as Mood;
-                  updateActiveSong((s) => ({
-                    ...s,
-                    mood,
-                    chords: generateChordsForContext(s.key, mood),
-                    melodySteps: generateMelodySteps(s.key, mood, s.genre, 4),
-                  }));
-                }}
-                className="soft-input w-full rounded-xl px-3.5 py-2.5 text-sm font-medium"
-              >
-                {MOODS.map((m) => (
-                  <option key={m} value={m}>
-                    {m}
-                  </option>
-                ))}
-              </select>
-            </div>
-
-            <div>
-              <label
-                htmlFor="song-key"
-                className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
-              >
-                Key
-              </label>
-              <select
-                id="song-key"
-                value={activeSong.key}
-                onChange={(e) => {
-                  const key = e.target.value as MusicalKey;
-                  updateActiveSong((s) => ({
-                    ...s,
-                    key,
-                    chords: generateChordsForContext(key, s.mood),
-                    melodySteps: generateMelodySteps(key, s.mood, s.genre, 5),
-                  }));
-                }}
-                className="soft-input w-full rounded-xl px-3.5 py-2.5 text-sm font-medium"
-              >
-                {MUSICAL_KEYS.map((k) => (
-                  <option key={k} value={k}>
-                    {k}
-                  </option>
-                ))}
-              </select>
-            </div>
-          </div>
-
-          <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
-            <div className="flex flex-wrap items-center gap-2">
-              {AI_MODES.map((mode, idx) => {
-                const lackingCredits = Boolean(user && user.credits < mode.cost);
-                return (
-                  <button
-                    key={mode.id}
-                    type="button"
-                    disabled={isGenerating || lackingCredits}
-                    onClick={() => handleGenerateAI(mode.id)}
-                    className={
-                      idx === 0
-                        ? "btn-amber rounded-xl px-5 py-2.5 text-sm font-bold disabled:opacity-50"
-                        : "rounded-xl bg-[var(--surface-inset)] px-4 py-2.5 text-sm font-semibold transition hover:bg-[var(--surface-hover)] disabled:opacity-50"
-                    }
-                  >
-                    {isGenerating && idx === 0
-                      ? "Composing..."
-                      : `${mode.label} · ${mode.cost} cr`}
-                  </button>
-                );
-              })}
-            </div>
-
-            {statusMessage && (
-              <p
-                role="status"
-                className="inline-flex items-center gap-2 rounded-full bg-[var(--surface-peach)] px-4 py-1.5 text-xs font-semibold text-[var(--text-primary)]"
-              >
-                <span aria-hidden="true">
-                  {statusMessage.kind === "error"
-                    ? "⚠"
-                    : statusMessage.kind === "success"
-                      ? "✓"
-                      : "ℹ"}
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-xl font-bold tracking-tight">
+                    Lyric Generator
+                  </h2>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    Write full lyrics from a topic, genre, mood, and language
+                  </p>
+                </div>
+                <span className="rounded-full bg-[var(--surface-peach)] px-3 py-1 text-xs font-bold text-[var(--brand-amber)]">
+                  5 credits
                 </span>
-                <span>{statusMessage.text}</span>
-              </p>
-            )}
-          </div>
-        </section>
+              </div>
+
+              <div className="mt-4 space-y-3.5">
+                <div>
+                  <label
+                    htmlFor="lyric-topic"
+                    className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                  >
+                    Song Topic or Idea
+                  </label>
+                  <input
+                    id="lyric-topic"
+                    type="text"
+                    value={lyricTopic}
+                    onChange={(e) => setLyricTopic(e.target.value)}
+                    placeholder="e.g. Driving past neon billboards after midnight rain..."
+                    className="soft-input w-full rounded-xl px-4 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+                  />
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-3">
+                  <div>
+                    <label
+                      htmlFor="lyric-genre"
+                      className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                    >
+                      Music Genre
+                    </label>
+                    <select
+                      id="lyric-genre"
+                      value={lyricGenre}
+                      onChange={(e) => setLyricGenre(e.target.value)}
+                      className="soft-input w-full rounded-xl px-3 py-2.5 text-sm font-medium"
+                    >
+                      {LYRIC_GENRES.map((g) => (
+                        <option key={g} value={g}>
+                          {g}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="lyric-mood"
+                      className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                    >
+                      Mood
+                    </label>
+                    <select
+                      id="lyric-mood"
+                      value={lyricMood}
+                      onChange={(e) => setLyricMood(e.target.value)}
+                      className="soft-input w-full rounded-xl px-3 py-2.5 text-sm font-medium"
+                    >
+                      {LYRIC_MOODS.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="lyric-language"
+                      className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                    >
+                      Language
+                    </label>
+                    <select
+                      id="lyric-language"
+                      value={lyricLanguage}
+                      onChange={(e) => setLyricLanguage(e.target.value)}
+                      className="soft-input w-full rounded-xl px-3 py-2.5 text-sm font-medium"
+                    >
+                      {LYRIC_LANGUAGES.map((lang) => (
+                        <option key={lang} value={lang}>
+                          {lang}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center gap-2">
+              <button
+                type="button"
+                disabled={
+                  isGenerating ||
+                  Boolean(user && user.credits < CREDIT_COSTS.lyrics)
+                }
+                onClick={() => handleGenerateAI("full")}
+                className="btn-amber rounded-xl px-5 py-2.5 text-sm font-bold disabled:opacity-50"
+              >
+                {isGenerating && generateMutation.variables === "full"
+                  ? "Generating Lyrics..."
+                  : "Generate Lyrics · 5 cr"}
+              </button>
+
+              {LYRIC_SUB_MODES.map((sub) => (
+                <button
+                  key={sub.id}
+                  type="button"
+                  disabled={
+                    isGenerating ||
+                    Boolean(user && user.credits < CREDIT_COSTS.lyrics)
+                  }
+                  onClick={() => handleGenerateAI(sub.id)}
+                  className="rounded-xl bg-[var(--surface-inset)] px-3.5 py-2.5 text-xs font-semibold transition hover:bg-[var(--surface-hover)] disabled:opacity-50"
+                >
+                  {sub.label}
+                </button>
+              ))}
+            </div>
+          </section>
+
+          {/* Feature 2: Music Prompt Generator */}
+          <section
+            aria-label="Music Prompt Generator"
+            className={`soft-card flex flex-col justify-between rounded-3xl p-5 sm:p-6 ${
+              mobileGeneratorTab === "prompt" ? "block" : "hidden lg:flex"
+            }`}
+          >
+            <div>
+              <div className="flex items-center justify-between gap-2">
+                <div>
+                  <h2 className="font-display text-xl font-bold tracking-tight">
+                    Music Prompt Generator
+                  </h2>
+                  <p className="text-xs text-[var(--text-muted)]">
+                    Build a detailed AI music prompt for Suno, Udio &amp; beat engines
+                  </p>
+                </div>
+                <span className="rounded-full bg-[var(--surface-peach)] px-3 py-1 text-xs font-bold text-[#7752BE]">
+                  2 credits
+                </span>
+              </div>
+
+              <div className="mt-4 space-y-3.5">
+                <div>
+                  <label
+                    htmlFor="music-idea"
+                    className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                  >
+                    Music Idea
+                  </label>
+                  <input
+                    id="music-idea"
+                    type="text"
+                    value={promptIdea}
+                    onChange={(e) => setPromptIdea(e.target.value)}
+                    placeholder="e.g. Dreamy rooftop sunset groove with warm analog chords..."
+                    className="soft-input w-full rounded-xl px-4 py-2.5 text-sm text-[var(--text-primary)] placeholder:text-[var(--text-muted)]"
+                  />
+                </div>
+
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <label
+                      htmlFor="prompt-genre"
+                      className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                    >
+                      Genre
+                    </label>
+                    <select
+                      id="prompt-genre"
+                      value={promptGenre}
+                      onChange={(e) => setPromptGenre(e.target.value)}
+                      className="soft-input w-full rounded-xl px-3 py-2.5 text-sm font-medium"
+                    >
+                      {LYRIC_GENRES.map((g) => (
+                        <option key={g} value={g}>
+                          {g}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="prompt-mood"
+                      className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                    >
+                      Mood
+                    </label>
+                    <select
+                      id="prompt-mood"
+                      value={promptMood}
+                      onChange={(e) => setPromptMood(e.target.value)}
+                      className="soft-input w-full rounded-xl px-3 py-2.5 text-sm font-medium"
+                    >
+                      {LYRIC_MOODS.map((m) => (
+                        <option key={m} value={m}>
+                          {m}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="prompt-vocal"
+                      className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                    >
+                      Vocal Style
+                    </label>
+                    <select
+                      id="prompt-vocal"
+                      value={promptVocalStyle}
+                      onChange={(e) => setPromptVocalStyle(e.target.value)}
+                      className="soft-input w-full rounded-xl px-3 py-2.5 text-sm font-medium"
+                    >
+                      {PROMPT_VOCAL_STYLES.map((v) => (
+                        <option key={v} value={v}>
+                          {v}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+
+                  <div>
+                    <label
+                      htmlFor="prompt-tempo"
+                      className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]"
+                    >
+                      Tempo or Energy
+                    </label>
+                    <select
+                      id="prompt-tempo"
+                      value={promptTempo}
+                      onChange={(e) => setPromptTempo(e.target.value)}
+                      className="soft-input w-full rounded-xl px-3 py-2.5 text-sm font-medium"
+                    >
+                      {PROMPT_TEMPOS.map((t) => (
+                        <option key={t} value={t}>
+                          {t}
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                </div>
+
+                <div>
+                  <span className="mb-1.5 block text-xs font-semibold uppercase tracking-wider text-[var(--text-muted)]">
+                    Instruments
+                  </span>
+                  <div className="flex flex-wrap gap-1.5">
+                    {PROMPT_INSTRUMENTS.map((inst) => {
+                      const selected = promptInstruments.includes(inst);
+                      return (
+                        <button
+                          key={inst}
+                          type="button"
+                          aria-pressed={selected}
+                          onClick={() =>
+                            setPromptInstruments((prev) =>
+                              prev.includes(inst)
+                                ? prev.filter((item) => item !== inst)
+                                : [...prev, inst],
+                            )
+                          }
+                          className={`rounded-full px-3 py-1 text-xs font-semibold transition ${
+                            selected
+                              ? "bg-[#7752BE] text-white shadow-xs"
+                              : "bg-[var(--surface-inset)] text-[var(--text-muted)] hover:bg-[var(--surface-hover)]"
+                          }`}
+                        >
+                          {inst}
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </div>
+
+              {generatedMusicPrompt && (
+                <div className="mt-4 rounded-2xl bg-[var(--surface-inset)] p-3.5">
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      Generated AI Music Prompt
+                    </span>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        void navigator.clipboard?.writeText(generatedMusicPrompt);
+                        setCopiedPrompt(true);
+                      }}
+                      className="rounded-lg bg-[var(--surface-panel)] px-2.5 py-1 text-[11px] font-semibold shadow-xs transition hover:bg-[var(--surface-hover)]"
+                    >
+                      {copiedPrompt ? "Copied ✓" : "Copy Prompt"}
+                    </button>
+                  </div>
+                  <p className="mt-1.5 text-xs leading-6 text-[var(--text-primary)]">
+                    {generatedMusicPrompt}
+                  </p>
+                </div>
+              )}
+            </div>
+
+            <div className="mt-5 flex flex-wrap items-center gap-3">
+              <button
+                type="button"
+                disabled={
+                  isGenerating ||
+                  Boolean(user && user.credits < CREDIT_COSTS.prompt)
+                }
+                onClick={() => handleGenerateAI("prompt")}
+                className="rounded-xl bg-[#7752BE] px-5 py-2.5 text-sm font-bold text-white shadow-sm transition hover:brightness-110 disabled:opacity-50"
+              >
+                {isGenerating && generateMutation.variables === "prompt"
+                  ? "Generating Prompt..."
+                  : "Generate Prompt · 2 cr"}
+              </button>
+            </div>
+          </section>
+        </div>
 
         {/* Two-Pane Workspace */}
         <div className="grid gap-6 lg:grid-cols-2">

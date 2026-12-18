@@ -16,6 +16,69 @@ export const CREDIT_COSTS = {
   prompt: 2,
 } as const;
 
+export const LYRIC_GENRES = [
+  "Pop",
+  "Rap",
+  "Rock",
+  "R&B",
+  "Indie Pop",
+  "Synthwave",
+  "Lo-Fi Chill",
+  "Acoustic Folk",
+  "Ambient",
+  "EDM",
+] as const;
+
+export const LYRIC_MOODS = [
+  "Happy",
+  "Sad",
+  "Romantic",
+  "Energetic",
+  "Euphoric",
+  "Melancholic",
+  "Midnight",
+  "Dreamy",
+  "Intimate",
+] as const;
+
+export const LYRIC_LANGUAGES = [
+  "English",
+  "Hindi",
+  "Spanish",
+  "French",
+  "Punjabi",
+  "Korean",
+  "Portuguese",
+] as const;
+
+export const PROMPT_INSTRUMENTS = [
+  "Synthesizer",
+  "Acoustic Guitar",
+  "Electric Guitar",
+  "Piano",
+  "808 Bass",
+  "Live Drums",
+  "Strings",
+  "Saxophone",
+] as const;
+
+export const PROMPT_VOCAL_STYLES = [
+  "Warm Pop Vocals",
+  "Rap / Hip-Hop Flow",
+  "Soulful R&B",
+  "Gritty Rock Vocals",
+  "Soft Whisper / Indie",
+  "Choir / Harmonies",
+  "Instrumental (No Vocals)",
+] as const;
+
+export const PROMPT_TEMPOS = [
+  "Slow & Chill (65–85 BPM)",
+  "Mid-Tempo Groove (90–115 BPM)",
+  "Upbeat & Danceable (118–132 BPM)",
+  "Fast & High-Energy (135–165 BPM)",
+] as const;
+
 export interface GenerateSongRequest {
   prompt: string;
   genre: Genre;
@@ -25,6 +88,12 @@ export interface GenerateSongRequest {
   mode: GenerationMode;
   currentLyrics?: string;
   trackId?: string;
+  displayGenre?: string;
+  displayMood?: string;
+  language?: string;
+  instruments?: string[];
+  vocalStyle?: string;
+  tempoEnergy?: string;
 }
 
 export interface GenerateSongResponse {
